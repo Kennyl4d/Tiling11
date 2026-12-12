@@ -94,8 +94,13 @@ jobs:
             "### Memory`nEngine working set: $ws MB, private bytes: $priv MB" >> $env:GITHUB_STEP_SUMMARY
             if ($ws -gt 50) { throw "Engine uses more than 50 MB" }
             # Starting the engine again must not start a second engine.
-            Start-Process -FilePath (Resolve-Path out/Tiling11.exe) -Wait
-            if (@(Get-Process -Name Tiling11 -ErrorAction SilentlyContinue).Count -ne 1) { throw "Second engine instance detected" }
+            $second = Start-Process -FilePath (Resolve-Path out/Tiling11.exe) -PassThru
+            if (!$second.WaitForExit(10000)) { throw "The second instance did not exit" }
+            Start-Sleep -Seconds 3
+            $engines = @(Get-Process -Name Tiling11 -ErrorAction SilentlyContinue)
+            $engines | Format-Table Id, StartTime, WorkingSet64 | Out-String | Write-Host
+            if ($engine.HasExited) { throw "The engine exited after a second start: $($engine.ExitCode)" }
+            if ($engines.Count -ne 1) { throw "Expected one engine process, found $($engines.Count)" }
           } finally {
             Get-Process -Name Tiling11.Settings -ErrorAction SilentlyContinue | Stop-Process -Force
             if (!$engine.HasExited) { Stop-Process -Id $engine.Id -Force }
