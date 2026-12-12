@@ -17,6 +17,20 @@ Tiling11 arranges your windows automatically when you open, close, minimize or m
 - **Adjustable gap between windows and screen margins**, automatically scaled with display scaling (100%, 125%, 150%…).
 - **Resize side by side**: drag the edge between two windows and both are resized together, live, like Windows snap groups. "Rearrange windows" restores the layout sizes.
 - **Swap windows by dragging**: drop a window onto another one to swap them; while you drag, the other windows already show where everything will go. Works across monitors too.
+- **Keyboard shortcuts**, all configurable in the settings. The defaults use Ctrl + Win + Alt, a combination Windows does not use:
+
+  | Action | Default shortcut |
+  |---|---|
+  | Pause or resume tiling | Ctrl + Win + Alt + T |
+  | Next / previous layout | Ctrl + Win + Alt + → / ← |
+  | Move the active window to the previous / next position | Ctrl + Win + Alt + ↑ / ↓ |
+  | Swap the active window with the main window | Ctrl + Win + Alt + Enter |
+  | Enlarge / shrink the main area | Ctrl + Win + Alt + Page Up / Page Down |
+  | Float or tile the active window | Ctrl + Win + Alt + F |
+  | Rearrange windows | Ctrl + Win + Alt + R |
+  | Open settings | Ctrl + Win + Alt + S |
+
+  Shortcuts are registered with Windows (no keyboard hook): Tiling11 does nothing until one is pressed.
 - **Taskbar**: compatible with every standard Windows 11 taskbar setting.
   - With **"Automatically hide the taskbar"** a thin strip stays free on its edge (2 px, adjustable): the taskbar appears as usual when you move the pointer to the bottom and opens above the windows, never under them.
   - With an always-visible taskbar, **default or small**, windows stop exactly above it: the space is read from Windows, so every setting change is applied immediately.

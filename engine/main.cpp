@@ -28,6 +28,7 @@ const UINT_PTR TIMER_UPDATE_DAILY = 4;
 const UINT_PTR TIMER_UPDATE_INSTALL = 5;
 const UINT_PTR TIMER_RETILE_LATER = 6;
 const UINT_PTR TIMER_DRAG = 7;
+const UINT_PTR TIMER_HOTKEYS_RESUME = 8;
 
 const UINT kDebounceMs = 50;
 const UINT kShowDebounceMs = 15;  // new windows are placed as early as possible
@@ -81,6 +82,8 @@ std::map<OverrideKey, layout::Ratios> g_overrides;  // split sizes changed by dr
 std::unordered_map<HWND, HMONITOR> g_monitorHint;    // monitor of windows just swapped across monitors
 std::unordered_map<HWND, DWORD> g_prePlace;          // windows shown but still cloaked by their app
 std::unordered_set<HWND> g_restoreNow;               // new maximized windows to restore into their tile
+std::unordered_set<HWND> g_floating;                 // windows taken out of the layout with a shortcut
+bool g_hotkeysSuspended = false;
 DragState g_drag;
 bool g_paused = false;
 bool g_forcePending = false;
@@ -267,7 +270,7 @@ struct EnumCtx {
 };
 
 BOOL CALLBACK CollectCandidates(HWND hwnd, LPARAM lp) {
-    if (IsTileCandidate(hwnd, g_cfg)) reinterpret_cast<EnumCtx*>(lp)->windows.push_back(hwnd);
+    if (!g_floating.count(hwnd) && IsTileCandidate(hwnd, g_cfg)) reinterpret_cast<EnumCtx*>(lp)->windows.push_back(hwnd);
     return TRUE;
 }
 
@@ -435,6 +438,9 @@ void Retile(bool force) {
     }
     for (auto it = g_restoreNow.begin(); it != g_restoreNow.end();) {
         it = IsWindow(*it) ? std::next(it) : g_restoreNow.erase(it);
+    }
+    for (auto it = g_floating.begin(); it != g_floating.end();) {
+        it = IsWindow(*it) ? std::next(it) : g_floating.erase(it);
     }
 
     // New windows, newest last (EnumWindows lists the topmost, i.e. most recent, first). They are
@@ -770,6 +776,173 @@ void TryInstallUpdate() {
     LaunchSettings(L"--install-update");
 }
 
+// ---------------------------------------------------------------------------
+// Keyboard shortcuts (RegisterHotKey: no keyboard hook, nothing runs until a shortcut is pressed)
+// ---------------------------------------------------------------------------
+void UnregisterHotkeys() {
+    for (int i = 0; i < HK_COUNT; ++i) UnregisterHotKey(g_hwnd, 1 + i);
+}
+
+// Registers the configured shortcuts and records those another app already owns, so the settings
+// app can point them out.
+void RegisterHotkeys() {
+    UnregisterHotkeys();
+    std::wstring failed;
+    if (g_cfg.hotkeys && !g_hotkeysSuspended) {
+        for (int i = 0; i < HK_COUNT; ++i) {
+            UINT packed = g_cfg.hotkey[i];
+            UINT vk = packed & 0xFF, mods = (packed >> 8) & (MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_WIN);
+            if (!vk) continue;
+            if (!RegisterHotKey(g_hwnd, 1 + i, mods | MOD_NOREPEAT, vk)) {
+                if (!failed.empty()) failed += L';';
+                failed += kHotkeyKeys[i];
+            }
+        }
+    }
+    if (g_hotkeysSuspended) return;  // keep the last report while the settings app is recording
+    std::wstring path = HotkeyStatusPath();
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file != INVALID_HANDLE_VALUE) {
+        std::string ascii;  // key names are plain ASCII
+        for (wchar_t c : failed) ascii += static_cast<char>(c);
+        DWORD written = 0;
+        WriteFile(file, ascii.data(), static_cast<DWORD>(ascii.size()), &written, nullptr);
+        CloseHandle(file);
+    }
+}
+
+void SuspendHotkeys(bool suspend) {
+    g_hotkeysSuspended = suspend;
+    KillTimer(g_hwnd, TIMER_HOTKEYS_RESUME);
+    // Safety net: shortcuts come back even if the settings app never says recording ended.
+    if (suspend) SetTimer(g_hwnd, TIMER_HOTKEYS_RESUME, 60 * 1000, nullptr);
+    RegisterHotkeys();
+}
+
+HWND ActiveWindow() {
+    HWND fg = GetForegroundWindow();
+    return fg ? GetAncestor(fg, GA_ROOT) : nullptr;
+}
+
+// Monitor group and index of a tiled window in the last applied layout.
+bool FindTile(HWND hwnd, size_t& group, size_t& index) {
+    for (size_t g = 0; g < g_groups.size(); ++g) {
+        const auto& wins = g_groups[g].wins;
+        auto it = std::find(wins.begin(), wins.end(), hwnd);
+        if (it != wins.end()) {
+            group = g;
+            index = static_cast<size_t>(it - wins.begin());
+            return true;
+        }
+    }
+    return false;
+}
+
+void SwapInOrder(HWND a, HWND b) {
+    auto ia = std::find(g_order.begin(), g_order.end(), a);
+    auto ib = std::find(g_order.begin(), g_order.end(), b);
+    if (ia == g_order.end() || ib == g_order.end() || ia == ib) return;
+    std::iter_swap(ia, ib);
+    ScheduleRetile(0, true);
+}
+
+void ChangeLayout(int step) {
+    g_cfg.layout = (g_cfg.layout + step + layout::KindCount) % layout::KindCount;
+    WriteConfigInt(L"Tiling", L"Layout", g_cfg.layout);
+    ResetManualSizes();
+    ScheduleRetile(0, true);
+}
+
+void ChangeRatio(int step) {
+    int next = std::max(20, std::min(80, g_cfg.masterRatio + step));
+    if (next == g_cfg.masterRatio) return;
+    g_cfg.masterRatio = next;
+    WriteConfigInt(L"Tiling", L"MasterRatio", next);
+    ResetManualSizes();
+    ScheduleRetile(0, true);
+}
+
+// Takes the active window out of the layout (centered on its monitor) or puts it back.
+void ToggleFloating() {
+    HWND h = ActiveWindow();
+    if (!h) return;
+    if (g_floating.erase(h)) {
+        ScheduleRetile(0, true);
+        return;
+    }
+    if (!InOrder(h)) return;
+    g_floating.insert(h);
+    g_state.erase(h);
+    if (!IsZoomed(h) && !IsIconic(h)) {
+        MONITORINFO mi{sizeof(mi)};
+        RECT wr;
+        if (GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi) && GetWindowRect(h, &wr)) {
+            const RECT& wa = mi.rcWork;
+            int w = (wa.right - wa.left) * 3 / 5, ht = (wa.bottom - wa.top) * 7 / 10;
+            int x = wa.left + ((wa.right - wa.left) - w) / 2, y = wa.top + ((wa.bottom - wa.top) - ht) / 2;
+            RECT in = FrameInsets(h, wr);
+            RECT to{x - in.left, y - in.top, x + w + in.right, y + ht + in.bottom};
+            AnimatorRun({MoveItem{h, wr, to, false}}, g_cfg.animate ? g_cfg.animMs : 0);
+        }
+    }
+    ScheduleRetile(0, true);
+}
+
+void OnHotkey(int action) {
+    // Window actions need active tiling; the others always work (even during a pause).
+    bool tiling = g_cfg.enabled && !g_paused && !g_drag.hwnd;
+    switch (action) {
+        case HK_TOGGLE:
+            WriteConfigBool(L"Tiling", L"Enabled", !g_cfg.enabled);
+            SetEnabled(!g_cfg.enabled);
+            break;
+        case HK_NEXT_LAYOUT:
+            ChangeLayout(1);
+            break;
+        case HK_PREV_LAYOUT:
+            ChangeLayout(-1);
+            break;
+        case HK_GROW_MAIN:
+            ChangeRatio(5);
+            break;
+        case HK_SHRINK_MAIN:
+            ChangeRatio(-5);
+            break;
+        case HK_RETILE:
+            ResetManualSizes();
+            ScheduleRetile(0, true);
+            break;
+        case HK_SETTINGS:
+            LaunchSettings(nullptr);
+            break;
+        case HK_FLOAT:
+            if (tiling) ToggleFloating();
+            break;
+        case HK_MOVE_PREV:
+        case HK_MOVE_NEXT:
+        case HK_SWAP_MAIN: {
+            if (!tiling) break;
+            HWND h = ActiveWindow();
+            size_t g = 0, i = 0;
+            if (!h || !FindTile(h, g, i)) break;
+            const auto& wins = g_groups[g].wins;
+            size_t n = wins.size();
+            if (n < 2) break;
+            size_t other;
+            if (action == HK_SWAP_MAIN) {
+                other = i == 0 ? 1 : 0;  // the main window swaps with the next one
+            } else if (action == HK_MOVE_PREV) {
+                other = (i + n - 1) % n;
+            } else {
+                other = (i + 1) % n;
+            }
+            SwapInOrder(h, wins[other]);
+            break;
+        }
+    }
+}
+
 void ApplyConfig(const Config& next, bool initial) {
     bool layoutChanged = !initial && (next.layout != g_cfg.layout || next.masterRatio != g_cfg.masterRatio);
     bool enabledChanged = !initial && next.enabled != g_cfg.enabled;
@@ -783,6 +956,7 @@ void ApplyConfig(const Config& next, bool initial) {
     }
     UpdateTrayTip();
     if (initial || enabledChanged) SetEnabled(g_cfg.enabled);
+    RegisterHotkeys();
     KillTimer(g_hwnd, TIMER_UPDATE_FIRST);
     KillTimer(g_hwnd, TIMER_UPDATE_DAILY);
     if (g_cfg.checkUpdates) {
@@ -804,6 +978,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 break;
             case CMD_OPEN_SETTINGS:
                 LaunchSettings(nullptr);
+                break;
+            case CMD_HOTKEYS_SUSPEND:
+            case CMD_HOTKEYS_RESUME:
+                SuspendHotkeys(wp == CMD_HOTKEYS_SUSPEND);
                 break;
         }
         return 0;
@@ -837,6 +1015,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 case TIMER_UPDATE_INSTALL:
                     TryInstallUpdate();
                     break;
+                case TIMER_HOTKEYS_RESUME:
+                    SuspendHotkeys(false);
+                    break;
                 case TIMER_UPDATE_FIRST:
                     KillTimer(hwnd, TIMER_UPDATE_FIRST);
                     [[fallthrough]];
@@ -858,6 +1039,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         }
+        case WM_HOTKEY:
+            if (wp >= 1 && wp <= HK_COUNT) OnHotkey(static_cast<int>(wp) - 1);
+            return 0;
         case WM_APP_TRAY:
             switch (LOWORD(lp)) {
                 case NIN_SELECT:
@@ -907,6 +1091,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             DestroyWindow(hwnd);
             return 0;
         case WM_DESTROY:
+            UnregisterHotkeys();
             EndDrag();
             SetHookMode(HOOKS_NONE);
             AnimatorShutdown();

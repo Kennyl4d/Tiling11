@@ -23,6 +23,33 @@ std::wstring ConfigDir() {
 
 std::wstring ConfigPath() { return ConfigDir() + L"\\settings.ini"; }
 
+std::wstring HotkeyStatusPath() { return ConfigDir() + L"\\hotkeys.status"; }
+
+// Defaults use Ctrl + Alt + Win, a combination Windows itself does not use.
+const wchar_t* const kHotkeyKeys[HK_COUNT] = {
+    L"ToggleTiling",   L"NextLayout",     L"PreviousLayout", L"MoveWindowBack", L"MoveWindowForward", L"SwapWithMain",
+    L"GrowMainArea",   L"ShrinkMainArea", L"ToggleFloating", L"Rearrange",      L"OpenSettings",
+};
+
+namespace {
+constexpr UINT kDefaultMods = MOD_CONTROL | MOD_ALT | MOD_WIN;
+constexpr UINT Hk(UINT vk) { return (kDefaultMods << 8) | vk; }
+}  // namespace
+
+const UINT kHotkeyDefaults[HK_COUNT] = {
+    Hk('T'),      // pause / resume tiling
+    Hk(VK_RIGHT), // next layout
+    Hk(VK_LEFT),  // previous layout
+    Hk(VK_UP),    // move window back (towards the main area)
+    Hk(VK_DOWN),  // move window forward
+    Hk(VK_RETURN),// swap with the main window
+    Hk(VK_PRIOR), // enlarge main area (Page Up)
+    Hk(VK_NEXT),  // shrink main area (Page Down)
+    Hk('F'),      // float / tile the active window
+    Hk('R'),      // rearrange windows
+    Hk('S'),      // open settings
+};
+
 std::wstring ExeDir() {
     wchar_t path[MAX_PATH * 2];
     DWORD n = GetModuleFileNameW(nullptr, path, ARRAYSIZE(path));
@@ -86,12 +113,22 @@ Config LoadConfig() {
     c.showTray = ReadBool(f, L"General", L"ShowTrayIcon", c.showTray);
     c.checkUpdates = ReadBool(f, L"General", L"CheckUpdates", c.checkUpdates);
     c.autoInstallUpdates = ReadBool(f, L"General", L"AutoInstallUpdates", c.autoInstallUpdates);
+
+    c.hotkeys = ReadBool(f, L"Hotkeys", L"Enabled", c.hotkeys);
+    for (int i = 0; i < HK_COUNT; ++i) {
+        c.hotkey[i] = static_cast<UINT>(ReadInt(f, L"Hotkeys", kHotkeyKeys[i], static_cast<int>(kHotkeyDefaults[i]), 0, 0xFFF));
+    }
     return c;
 }
 
 void WriteConfigBool(const wchar_t* section, const wchar_t* key, bool value) {
     CreateDirectoryW(ConfigDir().c_str(), nullptr);
     WritePrivateProfileStringW(section, key, value ? L"1" : L"0", ConfigPath().c_str());
+}
+
+void WriteConfigInt(const wchar_t* section, const wchar_t* key, int value) {
+    CreateDirectoryW(ConfigDir().c_str(), nullptr);
+    WritePrivateProfileStringW(section, key, std::to_wstring(value).c_str(), ConfigPath().c_str());
 }
 
 void ApplyAutostart(bool enable) {

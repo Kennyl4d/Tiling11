@@ -49,11 +49,13 @@ public sealed partial class MainWindow : Window
         _saveTimer.IsRepeating = false;
         _saveTimer.Tick += (_, _) => SaveNow();
 
+        BuildShortcutList();
         LoadIntoControls();
         RefreshEngineState();
         Activated += OnActivated;
         Closed += (_, _) =>
         {
+            if (_recording >= 0) Engine.Send(Engine.HotkeysResume);
             if (_saveTimer.IsRunning)
             {
                 _saveTimer.Stop();
@@ -136,7 +138,10 @@ public sealed partial class MainWindow : Window
         PageAnimations.Visibility = tag == "animations" ? Visibility.Visible : Visibility.Collapsed;
         PageGames.Visibility = tag == "games" ? Visibility.Visible : Visibility.Collapsed;
         PageExclusions.Visibility = tag == "exclusions" ? Visibility.Visible : Visibility.Collapsed;
+        PageShortcuts.Visibility = tag == "shortcuts" ? Visibility.Visible : Visibility.Collapsed;
         PageAbout.Visibility = tag == "about" ? Visibility.Visible : Visibility.Collapsed;
+        if (_recording >= 0) StopRecording();
+        if (tag == "shortcuts") RefreshShortcutConflicts();
         if (tag == "about" && _availableRelease is null && !_updateBusy) _ = CheckForUpdatesAsync();
     }
 
@@ -174,6 +179,8 @@ public sealed partial class MainWindow : Window
             AutoCheckToggle.IsOn = _config.CheckUpdates;
             AutoInstallToggle.IsOn = _config.AutoInstallUpdates;
 
+            HotkeysToggle.IsOn = _config.HotkeysEnabled;
+
             RebuildExclusions();
             UpdateDependentControls();
         }
@@ -191,6 +198,7 @@ public sealed partial class MainWindow : Window
         RatioSlider.IsEnabled = LayoutCombo.SelectedIndex is not (2 or 3 or 4);  // Columns, Rows and Grid have no main window
         AutoInstallToggle.IsEnabled = AutoCheckToggle.IsOn;
         RetileButton.IsEnabled = Engine.IsRunning && EnabledToggle.IsOn;
+        RefreshShortcuts();
     }
 
     private static int Num(NumberBox box, int fallback) =>
@@ -221,6 +229,7 @@ public sealed partial class MainWindow : Window
         c.DetectGames = GamesToggle.IsOn;
         c.CheckUpdates = AutoCheckToggle.IsOn;
         c.AutoInstallUpdates = AutoInstallToggle.IsOn;
+        c.HotkeysEnabled = HotkeysToggle.IsOn;
         UpdateDependentControls();
         _saveTimer.Stop();
         _saveTimer.Start();
@@ -342,6 +351,142 @@ public sealed partial class MainWindow : Window
             item.Click += (_, _) => AddExclusion(name);
             RunningFlyout.Items.Add(item);
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Keyboard shortcuts
+    // ------------------------------------------------------------------
+    private readonly List<Button> _shortcutButtons = new();
+    private int _recording = -1;  // index of the shortcut being recorded, -1 when not recording
+
+    private void BuildShortcutList()
+    {
+        for (int i = 0; i < Hotkeys.All.Length; i++)
+        {
+            var action = Hotkeys.All[i];
+            var button = new Button { MinWidth = 240, Tag = i, HorizontalContentAlignment = HorizontalAlignment.Center };
+            button.Click += ShortcutButton_Click;
+            button.PreviewKeyDown += ShortcutButton_PreviewKeyDown;
+            button.LostFocus += (_, _) =>
+            {
+                if (_recording >= 0 && ReferenceEquals(_shortcutButtons[_recording], button)) StopRecording();
+            };
+            _shortcutButtons.Add(button);
+            ShortcutList.Children.Add(new SettingCard { Glyph = action.Glyph, Header = Strings.Get(action.TextKey), Action = button });
+        }
+    }
+
+    private void RefreshShortcuts()
+    {
+        bool on = HotkeysToggle.IsOn;
+        for (int i = 0; i < _shortcutButtons.Count; i++)
+        {
+            _shortcutButtons[i].IsEnabled = on;
+            if (i != _recording) _shortcutButtons[i].Content = Hotkeys.Format(_config.Hotkeys[i]);
+        }
+        ShortcutResetButton.IsEnabled = on;
+        if (!on)
+        {
+            ShortcutConflictBar.IsOpen = false;
+            if (_recording >= 0) StopRecording();
+        }
+    }
+
+    private void RefreshShortcutConflicts()
+    {
+        var failed = Hotkeys.ReadConflicts();
+        var names = Hotkeys.All
+            .Where((a, i) => failed.Contains(a.IniKey) && Hotkeys.Key(_config.Hotkeys[i]) != 0)
+            .Select(a => Strings.Get(a.TextKey))
+            .ToList();
+        ShortcutConflictBar.Message = names.Count == 0 ? "" : Strings.Format("shortcut_conflict", string.Join(", ", names));
+        ShortcutConflictBar.IsOpen = names.Count > 0 && HotkeysToggle.IsOn && Engine.IsRunning;
+    }
+
+    private async void CheckConflictsLater()
+    {
+        // The engine registers the shortcuts after it reloads the settings.
+        await Task.Delay(900);
+        RefreshShortcutConflicts();
+    }
+
+    private void ShortcutButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: int index }) return;
+        if (_recording == index) return;
+        if (_recording >= 0) StopRecording();
+        _recording = index;
+        _shortcutButtons[index].Content = Strings.Get("shortcut_press");
+        ShortcutErrorBar.IsOpen = false;
+        // While recording, the engine releases its shortcuts so that pressing one is not acted on.
+        Engine.Send(Engine.HotkeysSuspend);
+    }
+
+    private void StopRecording()
+    {
+        if (_recording < 0) return;
+        int index = _recording;
+        _recording = -1;
+        _shortcutButtons[index].Content = Hotkeys.Format(_config.Hotkeys[index]);
+        Engine.Send(Engine.HotkeysResume);
+        CheckConflictsLater();
+    }
+
+    private void ShowShortcutError(string message)
+    {
+        ShortcutErrorBar.Message = message;
+        ShortcutErrorBar.IsOpen = true;
+    }
+
+    private void ShortcutButton_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (_recording < 0 || sender is not Button { Tag: int index } || index != _recording) return;
+        e.Handled = true;
+        int vk = (int)e.Key;
+        int mods = Hotkeys.CurrentModifiers();
+        if (Hotkeys.IsModifierKey(vk)) return;  // wait for the main key
+        if (mods == 0 && e.Key == Windows.System.VirtualKey.Escape)
+        {
+            StopRecording();
+            return;
+        }
+        if (mods == 0 && e.Key is Windows.System.VirtualKey.Back or Windows.System.VirtualKey.Delete)
+        {
+            _config.Hotkeys[index] = 0;
+            StopRecording();
+            Commit();
+            return;
+        }
+        if (vk is <= 0 or > 0xFE) return;
+        int packed = Hotkeys.Make(mods, vk);
+        string? problem = Hotkeys.Problem(packed);
+        if (problem is not null)
+        {
+            ShowShortcutError(Strings.Get(problem));
+            StopRecording();
+            return;
+        }
+        for (int j = 0; j < _config.Hotkeys.Length; j++)
+        {
+            if (j != index && _config.Hotkeys[j] == packed)
+            {
+                ShowShortcutError(Strings.Format("shortcut_err_duplicate", Strings.Get(Hotkeys.All[j].TextKey)));
+                StopRecording();
+                return;
+            }
+        }
+        _config.Hotkeys[index] = packed;
+        StopRecording();
+        Commit();
+    }
+
+    private void ResetShortcuts_Click(object sender, RoutedEventArgs e)
+    {
+        if (_recording >= 0) StopRecording();
+        _config.Hotkeys = Hotkeys.Defaults();
+        ShortcutErrorBar.IsOpen = false;
+        Commit();
+        CheckConflictsLater();
     }
 
     // ------------------------------------------------------------------

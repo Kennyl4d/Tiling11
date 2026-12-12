@@ -2,6 +2,23 @@
 
 All notable changes to Tiling11. Each section becomes the notes of the matching GitHub release.
 
+## 1.2.0
+
+Keyboard shortcuts.
+
+- New Keyboard shortcuts page in the settings: every shortcut can be changed, removed or restored to its default.
+- Default shortcuts use Ctrl + Win + Alt, a combination Windows does not use:
+  - Ctrl + Win + Alt + T: pause or resume tiling.
+  - Ctrl + Win + Alt + Right / Left: next / previous layout.
+  - Ctrl + Win + Alt + Up / Down: move the active window to the previous / next position.
+  - Ctrl + Win + Alt + Enter: swap the active window with the main window.
+  - Ctrl + Win + Alt + Page Up / Page Down: enlarge / shrink the main area.
+  - Ctrl + Win + Alt + F: float the active window (centered on its monitor) or put it back in the layout.
+  - Ctrl + Win + Alt + R: rearrange windows.
+  - Ctrl + Win + Alt + S: open the settings.
+- Shortcuts reserved by Windows, combinations that type characters with AltGr and duplicates are refused; shortcuts already taken by another app are pointed out.
+- Shortcuts are registered with Windows, without any keyboard hook: Tiling11 still uses no CPU until a shortcut is pressed.
+
 ## 1.1.0
 
 New layouts, live resizing of side-by-side windows and smoother animations.

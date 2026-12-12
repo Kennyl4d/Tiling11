@@ -57,6 +57,8 @@ internal static class Engine
     private const string WindowClass = "Tiling11.EngineWindow";
     public const int ReloadConfig = 1;
     public const int Retile = 2;
+    public const int HotkeysSuspend = 4;
+    public const int HotkeysResume = 5;
 
     private static readonly uint CommandMessage = Native.RegisterWindowMessage("Tiling11.Command");
 

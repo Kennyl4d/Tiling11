@@ -43,7 +43,28 @@ enum EngineCommand {
     CMD_RELOAD_CONFIG = 1,
     CMD_RETILE = 2,
     CMD_OPEN_SETTINGS = 3,
+    CMD_HOTKEYS_SUSPEND = 4,  // the settings app is recording a new shortcut
+    CMD_HOTKEYS_RESUME = 5,
 };
+
+// Keyboard shortcuts. Stored in [Hotkeys] as (modifiers << 8) | virtual key, 0 = not set;
+// modifiers are the RegisterHotKey MOD_* flags. Keep in sync with settings/Hotkeys.cs.
+enum HotkeyAction {
+    HK_TOGGLE,
+    HK_NEXT_LAYOUT,
+    HK_PREV_LAYOUT,
+    HK_MOVE_PREV,
+    HK_MOVE_NEXT,
+    HK_SWAP_MAIN,
+    HK_GROW_MAIN,
+    HK_SHRINK_MAIN,
+    HK_FLOAT,
+    HK_RETILE,
+    HK_SETTINGS,
+    HK_COUNT
+};
+extern const wchar_t* const kHotkeyKeys[HK_COUNT];
+extern const UINT kHotkeyDefaults[HK_COUNT];
 
 // ---------------------------------------------------------------------------
 // Configuration (settings.ini in %APPDATA%\Tiling11)
@@ -73,6 +94,9 @@ struct Config {
     bool showTray = true;
     bool checkUpdates = true;
     bool autoInstallUpdates = true;
+
+    bool hotkeys = true;
+    UINT hotkey[HK_COUNT] = {};
 };
 
 // config.cpp
@@ -80,6 +104,8 @@ std::wstring ConfigDir();
 std::wstring ConfigPath();
 Config LoadConfig();
 void WriteConfigBool(const wchar_t* section, const wchar_t* key, bool value);
+void WriteConfigInt(const wchar_t* section, const wchar_t* key, int value);
+std::wstring HotkeyStatusPath();  // names of shortcuts another app already uses
 void ApplyAutostart(bool enable);
 std::wstring ExeDir();
 std::wstring ToLower(std::wstring s);

@@ -33,6 +33,9 @@ internal sealed class AppConfig
     public bool CheckUpdates = true;
     public bool AutoInstallUpdates = true;
 
+    public bool HotkeysEnabled = true;
+    public int[] Hotkeys = Settings.Hotkeys.Defaults();
+
     public static string Directory =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Tiling11");
 
@@ -103,6 +106,12 @@ internal sealed class AppConfig
         c.ShowTrayIcon = Bool("General", "ShowTrayIcon", c.ShowTrayIcon);
         c.CheckUpdates = Bool("General", "CheckUpdates", c.CheckUpdates);
         c.AutoInstallUpdates = Bool("General", "AutoInstallUpdates", c.AutoInstallUpdates);
+        c.HotkeysEnabled = Bool("Hotkeys", "Enabled", c.HotkeysEnabled);
+        for (int i = 0; i < Settings.Hotkeys.All.Length; i++)
+        {
+            var a = Settings.Hotkeys.All[i];
+            c.Hotkeys[i] = Int("Hotkeys", a.IniKey, a.Default, 0, 0xFFF);
+        }
         return c;
     }
 
@@ -143,6 +152,13 @@ internal sealed class AppConfig
         sb.AppendLine($"ShowTrayIcon={B(ShowTrayIcon)}");
         sb.AppendLine($"CheckUpdates={B(CheckUpdates)}");
         sb.AppendLine($"AutoInstallUpdates={B(AutoInstallUpdates)}");
+        sb.AppendLine();
+        sb.AppendLine("[Hotkeys]");
+        sb.AppendLine($"Enabled={B(HotkeysEnabled)}");
+        for (int i = 0; i < Settings.Hotkeys.All.Length; i++)
+        {
+            sb.AppendLine($"{Settings.Hotkeys.All[i].IniKey}={Hotkeys[i]}");
+        }
 
         System.IO.Directory.CreateDirectory(Directory);
         // UTF-16 LE with BOM: the format GetPrivateProfileString reads natively.
