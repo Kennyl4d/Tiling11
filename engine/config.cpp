@@ -48,7 +48,7 @@ Config LoadConfig() {
     Config c;
     const std::wstring f = ConfigPath();
     c.enabled = ReadBool(f, L"Tiling", L"Enabled", c.enabled);
-    c.layout = ReadInt(f, L"Tiling", L"Layout", c.layout, 0, 4);
+    c.layout = ReadInt(f, L"Tiling", L"Layout", c.layout, 0, 9);
     c.masterRatio = ReadInt(f, L"Tiling", L"MasterRatio", c.masterRatio, 20, 80);
     c.newFirst = ReadBool(f, L"Tiling", L"NewWindowsFirst", c.newFirst);
     c.restoreMaximized = ReadBool(f, L"Tiling", L"RestoreMaximized", c.restoreMaximized);

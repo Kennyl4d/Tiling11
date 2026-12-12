@@ -188,7 +188,7 @@ public sealed partial class MainWindow : Window
         RatioText.Text = $"{(int)RatioSlider.Value}%";
         AnimText.Text = $"{(int)AnimSlider.Value} ms";
         AnimSlider.IsEnabled = AnimToggle.IsOn;
-        RatioSlider.IsEnabled = LayoutCombo.SelectedIndex is 0 or 1;
+        RatioSlider.IsEnabled = LayoutCombo.SelectedIndex is not (2 or 3 or 4);  // Columns, Rows and Grid have no main window
         AutoInstallToggle.IsEnabled = AutoCheckToggle.IsOn;
         RetileButton.IsEnabled = Engine.IsRunning && EnabledToggle.IsOn;
     }
@@ -207,7 +207,7 @@ public sealed partial class MainWindow : Window
         c.RestoreMaximized = RestoreMaxToggle.IsOn;
         c.DragSwap = DragSwapToggle.IsOn;
         c.MaxWindows = Num(MaxWindowsBox, c.MaxWindows);
-        c.Layout = Math.Clamp(LayoutCombo.SelectedIndex, 0, 4);
+        c.Layout = Math.Clamp(LayoutCombo.SelectedIndex, 0, 9);
         c.MasterRatio = (int)Math.Round(RatioSlider.Value);
         c.Gap = Num(GapBox, c.Gap);
         c.MarginTop = Num(MarginTopBox, c.MarginTop);

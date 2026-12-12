@@ -19,7 +19,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Read version
         id: version
@@ -29,7 +29,7 @@ jobs:
           if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid VERSION: $v" }
           "version=$v" >> $env:GITHUB_OUTPUT
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -44,9 +44,23 @@ jobs:
             throw "CHANGELOG.md has no '## $v' section"
           }
 
-      - uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
+      - name: Set up MSVC (x64)
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'Visual Studio with C++ tools not found' }
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          $before = @{}
+          Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
+          $lines = cmd /c "`"$vcvars`" >nul && set"
+          if ($LASTEXITCODE -ne 0) { throw 'vcvars64.bat failed' }
+          foreach ($line in $lines) {
+            $i = $line.IndexOf('=')
+            if ($i -le 0) { continue }
+            $name = $line.Substring(0, $i); $value = $line.Substring($i + 1)
+            if ($before[$name] -ne $value) { "$name=$value" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
+          }
 
       - name: Layout unit tests
         shell: cmd
@@ -69,7 +83,7 @@ jobs:
              user32.lib shell32.lib dwmapi.lib winhttp.lib advapi32.lib shcore.lib gdi32.lib ole32.lib comctl32.lib uuid.lib || exit /b 1
           dir out\Tiling11.exe
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
@@ -136,7 +150,7 @@ jobs:
           Get-Content SHA256SUMS
           Pop-Location
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Tiling11-${{ steps.version.outputs.version }}
           path: release/*
@@ -147,9 +161,9 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: Tiling11-${{ needs.build.outputs.version }}
           path: release

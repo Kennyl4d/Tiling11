@@ -12,15 +12,17 @@ Tiling11 arranges your windows automatically when you open, close, minimize or m
 
 ## Features
 
-- **Automatic tiling** on every monitor, with five layouts: Spiral, Main area and stack, Columns, Rows, Grid.
-- **Smooth animations** synchronized with the display refresh (adjustable duration, can be turned off).
+- **Automatic tiling** on every monitor, with ten layouts: Spiral, Spiral with the main window on the right, Fibonacci spiral, Main area and stack, Main area on the right, Main area on top, Centered main area, Columns, Rows, Grid.
+- **Smooth animations** synchronized with the display refresh, with the same deceleration curve as Windows (adjustable duration, can be turned off). New windows are placed before they appear, so the Windows open animation plays undisturbed.
 - **Adjustable gap between windows and screen margins**, automatically scaled with display scaling (100%, 125%, 150%…).
-- **Swap windows by dragging**: drop a window onto another one to swap them. Resizing the main window changes the size of the main area.
+- **Resize side by side**: drag the edge between two windows and both are resized together, live, like Windows snap groups. "Rearrange windows" restores the layout sizes.
+- **Swap windows by dragging**: drop a window onto another one to swap them; while you drag, the other windows already show where everything will go. Works across monitors too.
 - **Taskbar**: compatible with every standard Windows 11 taskbar setting.
   - With **"Automatically hide the taskbar"** a thin strip stays free on its edge (2 px, adjustable): the taskbar appears as usual when you move the pointer to the bottom and opens above the windows, never under them.
   - With an always-visible taskbar, **default or small**, windows stop exactly above it: the space is read from Windows, so every setting change is applied immediately.
   - Tiling11 never changes the stacking order (z-order) of windows and never makes them "always on top".
-- **Games**: tiling pauses while a game, video or presentation is in full screen. Windowed games are recognized (Xbox Game Bar game database, Steam, Epic, GOG, Xbox, EA and Ubisoft folders, Unity and Unreal engines) and are never moved; while a game is in the foreground Tiling11 does nothing.
+- **Games**: while a game, video or presentation fills the screen and is in front, Tiling11 stops arranging windows and does no work at all until you leave it. Windowed games are recognized through the Xbox Game Bar game database (the list Windows uses for Game Mode) and by game engine (Unity, Unreal, Source, CryEngine…) and are never moved, while launchers and tools such as the Steam client are tiled like any other app.
+- **Anti-cheat friendly**: Tiling11 never injects code into other processes, never reads their memory and never simulates input. It only receives standard window notifications from Windows and reads a process's executable path with the same limited right Task Manager uses.
 - **Excluded apps**: choose programs that are never tiled.
 - **Automatic floating windows**: dialogs, non-resizable windows, popups, always-on-top windows and apps running as administrator stay floating.
 - **Virtual desktops**: each desktop is tiled separately and window order is kept when you switch desktops.

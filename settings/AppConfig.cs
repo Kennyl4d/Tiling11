@@ -79,7 +79,7 @@ internal sealed class AppConfig
 
         var c = new AppConfig();
         c.Enabled = Bool("Tiling", "Enabled", c.Enabled);
-        c.Layout = Int("Tiling", "Layout", c.Layout, 0, 4);
+        c.Layout = Int("Tiling", "Layout", c.Layout, 0, 9);
         c.MasterRatio = Int("Tiling", "MasterRatio", c.MasterRatio, 20, 80);
         c.NewWindowsFirst = Bool("Tiling", "NewWindowsFirst", c.NewWindowsFirst);
         c.RestoreMaximized = Bool("Tiling", "RestoreMaximized", c.RestoreMaximized);

@@ -1,5 +1,10 @@
 // Pure layout computation: no Windows dependencies, so it can be unit tested anywhere.
+//
+// Every layout is built from binary cuts ("splits"). Each split has a stable id within a
+// layout/window count, so dragging the edge between two windows can override the ratio of
+// exactly the split that produced that edge.
 #pragma once
+#include <map>
 #include <vector>
 
 namespace layout {
@@ -13,18 +18,43 @@ struct Rect {
     }
 };
 
+// Values are stored in settings.ini: never renumber existing kinds.
 enum Kind {
-    Spiral = 0,   // dwindle: each window splits the remaining space along its longer side
-    Master = 1,   // one main area plus an evenly divided stack
+    Spiral = 0,       // dwindle, main window on the left
+    Master = 1,       // main area on the left, stack on the right
     Columns = 2,
     Rows = 3,
     Grid = 4,
-    KindCount = 5
+    SpiralRight = 5,  // dwindle, main window on the right
+    MasterRight = 6,  // main area on the right, stack on the left
+    Centered = 7,     // main area in the center, columns on both sides
+    MasterTop = 8,    // main area on top, stack in columns below
+    Fibonacci = 9,    // true spiral: left, top, right, bottom, ...
+    KindCount = 10
+};
+
+// True for layouts that use the main area ratio.
+bool UsesRatio(int kind);
+
+struct Split {
+    int id;
+    bool vertical;  // true: the cut line is vertical (x = line), windows side by side
+    Rect area;      // area that was cut (in gap-expanded coordinates)
+    int line;       // cut position (x for vertical cuts, y for horizontal ones)
+};
+
+using Ratios = std::map<int, double>;  // split id -> ratio override (0..1)
+
+struct Result {
+    std::vector<Rect> tiles;    // visual tiles, in window order
+    std::vector<Split> splits;  // cuts used to build the tiles
+    int gapBefore = 0;          // tile edge = cut line + gapBefore (left/top side of a cut)
+    int gapAfter = 0;           // tile edge = cut line - gapAfter (right/bottom side of a cut)
 };
 
 // Computes `count` visual tiles inside `area` (already reduced by the screen margins).
-// `ratio` is the main area share (0.1 - 0.9) used by Spiral and Master.
-// `gap` is the space in pixels between adjacent tiles. Outer edges get no extra gap.
-std::vector<Rect> Compute(int kind, const Rect& area, int count, double ratio, int gap);
+// `ratio` is the main area share (0.1 - 0.9). `gap` is the space between adjacent tiles;
+// outer edges get no extra gap. `overrides` (optional) replaces the ratio of individual splits.
+Result Compute(int kind, const Rect& area, int count, double ratio, int gap, const Ratios* overrides = nullptr);
 
 }  // namespace layout

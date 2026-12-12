@@ -99,7 +99,10 @@ struct WindowFacts {
 };
 void InitGameDatabase();
 bool IsCloaked(HWND hwnd);
-bool IsTileCandidate(HWND hwnd, const Config& cfg);  // style, visibility, class and process checks
+DWORD CloakReason(HWND hwnd);  // DWM_CLOAKED_* flags, 0 when visible
+// Style, visibility, class and process checks. With allowAppCloaked, a window the app itself still
+// keeps cloaked (about to appear) is accepted too, so it can be placed before it is first drawn.
+bool IsTileCandidate(HWND hwnd, const Config& cfg, bool allowAppCloaked = false);
 const WindowFacts& GetFacts(HWND hwnd);
 void ForgetDeadWindows();
 bool IsFullscreenWindow(HWND hwnd);
@@ -111,6 +114,7 @@ struct MoveItem {
     HWND hwnd;
     RECT from;  // window rect (GetWindowRect coordinates)
     RECT to;
+    bool instant;  // placed at once: windows that are just opening play the system open animation
 };
 void AnimatorInit();
 void AnimatorShutdown();

@@ -101,6 +101,11 @@
                                 <ComboBoxItem Content="{l:Tr Key=layout_columns}" />
                                 <ComboBoxItem Content="{l:Tr Key=layout_rows}" />
                                 <ComboBoxItem Content="{l:Tr Key=layout_grid}" />
+                                <ComboBoxItem Content="{l:Tr Key=layout_spiral_right}" />
+                                <ComboBoxItem Content="{l:Tr Key=layout_master_right}" />
+                                <ComboBoxItem Content="{l:Tr Key=layout_centered}" />
+                                <ComboBoxItem Content="{l:Tr Key=layout_master_top}" />
+                                <ComboBoxItem Content="{l:Tr Key=layout_fibonacci}" />
                             </ComboBox>
                         </l:SettingCard>
                         <l:SettingCard Header="{l:Tr Key=layout_ratio}" Description="{l:Tr Key=layout_ratio_desc}">
