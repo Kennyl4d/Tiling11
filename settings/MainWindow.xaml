@@ -1,0 +1,242 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="Tiling11.Settings.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:l="using:Tiling11.Settings">
+
+    <Grid x:Name="Root">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Custom title bar (the system draws the caption buttons on the right) -->
+        <Grid x:Name="AppTitleBar" Grid.Row="0" Padding="16,0,0,0">
+            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                <Image x:Name="TitleIcon" Width="16" Height="16" />
+                <TextBlock x:Name="TitleText" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
+            </StackPanel>
+        </Grid>
+
+        <NavigationView
+            x:Name="Nav"
+            Grid.Row="1"
+            IsBackButtonVisible="Collapsed"
+            IsSettingsVisible="False"
+            OpenPaneLength="280"
+            SelectionChanged="Nav_SelectionChanged">
+            <NavigationView.MenuItems>
+                <NavigationViewItem Tag="general" Content="{l:Tr Key=nav_general}">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE713;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Tag="layout" Content="{l:Tr Key=nav_layout}">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xF0E2;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Tag="animations" Content="{l:Tr Key=nav_animations}">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE945;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Tag="games" Content="{l:Tr Key=nav_games}">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE7FC;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Tag="exclusions" Content="{l:Tr Key=nav_exclusions}">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE71C;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
+            <NavigationView.FooterMenuItems>
+                <NavigationViewItem Tag="about" Content="{l:Tr Key=nav_about}">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE946;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.FooterMenuItems>
+
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel MaxWidth="1000" Padding="40,8,40,40" Spacing="4" HorizontalAlignment="Stretch">
+                    <TextBlock x:Name="PageTitle" Style="{StaticResource TitleTextBlockStyle}" Margin="0,4,0,20" />
+
+                    <InfoBar x:Name="EngineBar" Severity="Warning" IsClosable="False" IsOpen="False"
+                             Message="{l:Tr Key=engine_stopped}" Margin="0,0,0,12">
+                        <InfoBar.ActionButton>
+                            <Button Content="{l:Tr Key=engine_start}" Click="StartEngine_Click" />
+                        </InfoBar.ActionButton>
+                    </InfoBar>
+
+                    <!-- ===================== General ===================== -->
+                    <StackPanel x:Name="PageGeneral" Spacing="4">
+                        <l:SettingCard Glyph="&#xF0E2;" Header="{l:Tr Key=general_enabled}" Description="{l:Tr Key=general_enabled_desc}">
+                            <ToggleSwitch x:Name="EnabledToggle" OnContent="" OffContent="" MinWidth="0" Toggled="OnToggled" />
+                        </l:SettingCard>
+                        <l:SettingCard Glyph="&#xE72C;" Header="{l:Tr Key=general_retile}" Description="{l:Tr Key=general_retile_desc}">
+                            <Button x:Name="RetileButton" Content="{l:Tr Key=general_retile_button}" Click="Retile_Click" />
+                        </l:SettingCard>
+                        <l:SettingCard Glyph="&#xE7E8;" Header="{l:Tr Key=general_startup}" Description="{l:Tr Key=general_startup_desc}">
+                            <ToggleSwitch x:Name="StartupToggle" OnContent="" OffContent="" MinWidth="0" Toggled="OnToggled" />
+                        </l:SettingCard>
+                        <l:SettingCard Header="{l:Tr Key=general_tray}" Description="{l:Tr Key=general_tray_desc}">
+                            <ToggleSwitch x:Name="TrayToggle" OnContent="" OffContent="" MinWidth="0" Toggled="OnToggled" />
+                        </l:SettingCard>
+                        <l:SettingCard Header="{l:Tr Key=general_newpos}" Description="{l:Tr Key=general_newpos_desc}">
+                            <ComboBox x:Name="NewPosCombo" MinWidth="220" SelectionChanged="OnSelectionChanged">
+                                <ComboBoxItem Content="{l:Tr Key=newpos_end}" />
+                                <ComboBoxItem Content="{l:Tr Key=newpos_start}" />
+                            </ComboBox>
+                        </l:SettingCard>
+                        <l:SettingCard Glyph="&#xE740;" Header="{l:Tr Key=general_restoremax}" Description="{l:Tr Key=general_restoremax_desc}">
+                            <ToggleSwitch x:Name="RestoreMaxToggle" OnContent="" OffContent="" MinWidth="0" Toggled="OnToggled" />
+                        </l:SettingCard>
+                        <l:SettingCard Header="{l:Tr Key=general_dragswap}" Description="{l:Tr Key=general_dragswap_desc}">
+                            <ToggleSwitch x:Name="DragSwapToggle" OnContent="" OffContent="" MinWidth="0" Toggled="OnToggled" />
+                        </l:SettingCard>
+                        <l:SettingCard Header="{l:Tr Key=general_maxwin}" Description="{l:Tr Key=general_maxwin_desc}">
+                            <NumberBox x:Name="MaxWindowsBox" Minimum="0" Maximum="32" SmallChange="1" LargeChange="2"
+                                       SpinButtonPlacementMode="Inline" MinWidth="140" ValueChanged="OnNumberChanged" />
+                        </l:SettingCard>
+                    </StackPanel>
+
+                    <!-- ===================== Layout and spacing ===================== -->
+                    <StackPanel x:Name="PageLayout" Spacing="4" Visibility="Collapsed">
+                        <l:SettingCard Glyph="&#xF0E2;" Header="{l:Tr Key=layout_type}" Description="{l:Tr Key=layout_type_desc}">
+                            <ComboBox x:Name="LayoutCombo" MinWidth="220" SelectionChanged="OnSelectionChanged">
+                                <ComboBoxItem Content="{l:Tr Key=layout_spiral}" />
+                                <ComboBoxItem Content="{l:Tr Key=layout_master}" />
+                                <ComboBoxItem Content="{l:Tr Key=layout_columns}" />
+                                <ComboBoxItem Content="{l:Tr Key=layout_rows}" />
+                                <ComboBoxItem Content="{l:Tr Key=layout_grid}" />
+                            </ComboBox>
+                        </l:SettingCard>
+                        <l:SettingCard Header="{l:Tr Key=layout_ratio}" Description="{l:Tr Key=layout_ratio_desc}">
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <Slider x:Name="RatioSlider" Minimum="20" Maximum="80" StepFrequency="1" SmallChange="1"
+                                        LargeChange="5" Width="200" VerticalAlignment="Center" ValueChanged="OnSliderChanged" />
+                                <TextBlock x:Name="RatioText" MinWidth="44" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </l:SettingCard>
+
+                        <TextBlock Text="{l:Tr Key=spacing_header}" Style="{StaticResource SectionHeaderStyle}" />
+                        <l:SettingCard Header="{l:Tr Key=gap}" Description="{l:Tr Key=gap_desc}">
+                            <NumberBox x:Name="GapBox" Minimum="0" Maximum="100" SmallChange="1" LargeChange="4"
+                                       SpinButtonPlacementMode="Inline" MinWidth="140" ValueChanged="OnNumberChanged" />
+                        </l:SettingCard>
+                        <l:SettingCard Header="{l:Tr Key=margins}" Description="{l:Tr Key=margins_desc}">
+                            <Grid ColumnSpacing="8" RowSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <NumberBox x:Name="MarginTopBox" Grid.Row="0" Grid.Column="0" Header="{l:Tr Key=margin_top}"
+                                           Minimum="0" Maximum="200" SmallChange="1" LargeChange="4"
+                                           SpinButtonPlacementMode="Inline" MinWidth="140" ValueChanged="OnNumberChanged" />
+                                <NumberBox x:Name="MarginBottomBox" Grid.Row="0" Grid.Column="1" Header="{l:Tr Key=margin_bottom}"
+                                           Minimum="0" Maximum="200" SmallChange="1" LargeChange="4"
+                                           SpinButtonPlacementMode="Inline" MinWidth="140" ValueChanged="OnNumberChanged" />
+                                <NumberBox x:Name="MarginLeftBox" Grid.Row="1" Grid.Column="0" Header="{l:Tr Key=margin_left}"
+                                           Minimum="0" Maximum="200" SmallChange="1" LargeChange="4"
+                                           SpinButtonPlacementMode="Inline" MinWidth="140" ValueChanged="OnNumberChanged" />
+                                <NumberBox x:Name="MarginRightBox" Grid.Row="1" Grid.Column="1" Header="{l:Tr Key=margin_right}"
+                                           Minimum="0" Maximum="200" SmallChange="1" LargeChange="4"
+                                           SpinButtonPlacementMode="Inline" MinWidth="140" ValueChanged="OnNumberChanged" />
+                            </Grid>
+                        </l:SettingCard>
+
+                        <TextBlock Text="{l:Tr Key=taskbar_header}" Style="{StaticResource SectionHeaderStyle}" />
+                        <l:SettingCard Header="{l:Tr Key=taskbar_reserve}" Description="{l:Tr Key=taskbar_reserve_desc}">
+                            <NumberBox x:Name="ReserveBox" Minimum="1" Maximum="20" SmallChange="1" LargeChange="2"
+                                       SpinButtonPlacementMode="Inline" MinWidth="140" ValueChanged="OnNumberChanged" />
+                        </l:SettingCard>
+                    </StackPanel>
+
+                    <!-- ===================== Animations ===================== -->
+                    <StackPanel x:Name="PageAnimations" Spacing="4" Visibility="Collapsed">
+                        <l:SettingCard Glyph="&#xE945;" Header="{l:Tr Key=anim_enabled}" Description="{l:Tr Key=anim_enabled_desc}">
+                            <ToggleSwitch x:Name="AnimToggle" OnContent="" OffContent="" MinWidth="0" Toggled="OnToggled" />
+                        </l:SettingCard>
+                        <l:SettingCard Header="{l:Tr Key=anim_duration}" Description="{l:Tr Key=anim_duration_desc}">
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <Slider x:Name="AnimSlider" Minimum="50" Maximum="600" StepFrequency="10" SmallChange="10"
+                                        LargeChange="50" Width="200" VerticalAlignment="Center" ValueChanged="OnSliderChanged" />
+                                <TextBlock x:Name="AnimText" MinWidth="64" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </l:SettingCard>
+                    </StackPanel>
+
+                    <!-- ===================== Games ===================== -->
+                    <StackPanel x:Name="PageGames" Spacing="4" Visibility="Collapsed">
+                        <l:SettingCard Glyph="&#xE740;" Header="{l:Tr Key=games_fullscreen}" Description="{l:Tr Key=games_fullscreen_desc}">
+                            <ToggleSwitch x:Name="FullscreenToggle" OnContent="" OffContent="" MinWidth="0" Toggled="OnToggled" />
+                        </l:SettingCard>
+                        <l:SettingCard Glyph="&#xE7FC;" Header="{l:Tr Key=games_detect}" Description="{l:Tr Key=games_detect_desc}">
+                            <ToggleSwitch x:Name="GamesToggle" OnContent="" OffContent="" MinWidth="0" Toggled="OnToggled" />
+                        </l:SettingCard>
+                    </StackPanel>
+
+                    <!-- ===================== Exclusions ===================== -->
+                    <StackPanel x:Name="PageExclusions" Spacing="4" Visibility="Collapsed">
+                        <l:SettingCard Glyph="&#xE71C;" Header="{l:Tr Key=excl_title}" Description="{l:Tr Key=excl_desc}" />
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <Grid ColumnSpacing="8" RowSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="ExcludeBox" PlaceholderText="{l:Tr Key=excl_placeholder}"
+                                         VerticalAlignment="Center" KeyDown="ExcludeBox_KeyDown" />
+                                <Button Grid.Column="1" Content="{l:Tr Key=excl_add}" Style="{StaticResource AccentButtonStyle}"
+                                        VerticalAlignment="Center" Click="AddExclusion_Click" />
+                                <DropDownButton Grid.Column="2" Content="{l:Tr Key=excl_running}" VerticalAlignment="Center">
+                                    <DropDownButton.Flyout>
+                                        <MenuFlyout x:Name="RunningFlyout" Placement="BottomEdgeAlignedRight" Opening="RunningFlyout_Opening" />
+                                    </DropDownButton.Flyout>
+                                </DropDownButton>
+                            </Grid>
+                        </Border>
+                        <TextBlock x:Name="ExcludedEmpty" Text="{l:Tr Key=excl_empty}" Style="{StaticResource CardDescriptionStyle}" Margin="2,12,0,0" />
+                        <StackPanel x:Name="ExcludedList" Spacing="4" />
+                    </StackPanel>
+
+                    <!-- ===================== About ===================== -->
+                    <StackPanel x:Name="PageAbout" Spacing="4" Visibility="Collapsed">
+                        <Border Style="{StaticResource CardBorderStyle}" Padding="20">
+                            <StackPanel Orientation="Horizontal" Spacing="20">
+                                <Image x:Name="AboutIcon" Width="64" Height="64" VerticalAlignment="Center" />
+                                <StackPanel VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="Tiling11" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                    <TextBlock Text="{l:Tr Key=about_desc}" Style="{StaticResource CardDescriptionStyle}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <l:SettingCard Header="{l:Tr Key=about_version}">
+                            <TextBlock x:Name="VersionText" IsTextSelectionEnabled="True" />
+                        </l:SettingCard>
+                        <l:SettingCard Header="{l:Tr Key=about_author}">
+                            <TextBlock Text="KENNY" />
+                        </l:SettingCard>
+                        <l:SettingCard Header="{l:Tr Key=about_source}">
+                            <HyperlinkButton x:Name="SourceLink" />
+                        </l:SettingCard>
+                        <l:SettingCard Header="{l:Tr Key=about_license}">
+                            <HyperlinkButton x:Name="LicenseLink" Content="GNU GPL v3.0" />
+                        </l:SettingCard>
+
+                        <TextBlock Text="{l:Tr Key=upd_header}" Style="{StaticResource SectionHeaderStyle}" />
+                        <l:SettingCard x:Name="UpdateCard" Glyph="&#xE895;" Header="{l:Tr Key=upd_check}">
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <ProgressRing x:Name="UpdateRing" IsActive="False" Width="20" Height="20" />
+                                <Button x:Name="UpdateButton" Content="{l:Tr Key=upd_check}" Click="UpdateButton_Click" />
+                            </StackPanel>
+                        </l:SettingCard>
+                        <l:SettingCard Header="{l:Tr Key=upd_auto_check}" Description="{l:Tr Key=upd_auto_check_desc}">
+                            <ToggleSwitch x:Name="AutoCheckToggle" OnContent="" OffContent="" MinWidth="0" Toggled="OnToggled" />
+                        </l:SettingCard>
+                        <l:SettingCard Header="{l:Tr Key=upd_auto_install}" Description="{l:Tr Key=upd_auto_install_desc}">
+                            <ToggleSwitch x:Name="AutoInstallToggle" OnContent="" OffContent="" MinWidth="0" Toggled="OnToggled" />
+                        </l:SettingCard>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </NavigationView>
+    </Grid>
+</Window>

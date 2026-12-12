@@ -1,0 +1,157 @@
+name: Build and release Tiling11
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tiling11-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: version
+        shell: pwsh
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid VERSION: $v" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check translations and generated files
+        run: python tools/generate.py --check
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Layout unit tests
+        shell: cmd
+        run: |
+          mkdir out\tests
+          cl /nologo /std:c++17 /EHsc /W4 /Fo:out\tests\ /Fe:out\tests\test_layout.exe tests\test_layout.cpp engine\layout.cpp || exit /b 1
+          out\tests\test_layout.exe
+
+      - name: Build engine (Tiling11.exe)
+        shell: cmd
+        run: |
+          mkdir out\obj
+          pushd engine
+          rc /nologo /fo ..\out\obj\engine.res engine.rc || exit /b 1
+          popd
+          cl /nologo /std:c++17 /O1 /GL /MT /EHsc /W4 /utf-8 /DUNICODE /D_UNICODE /Fo:out\obj\ /Fe:out\Tiling11.exe ^
+             engine\main.cpp engine\config.cpp engine\i18n.cpp engine\winfilter.cpp engine\animator.cpp ^
+             engine\updater.cpp engine\layout.cpp out\obj\engine.res ^
+             /link /LTCG /OPT:REF /OPT:ICF /MANIFEST:NO /SUBSYSTEM:WINDOWS ^
+             user32.lib shell32.lib dwmapi.lib winhttp.lib advapi32.lib shcore.lib gdi32.lib ole32.lib comctl32.lib uuid.lib || exit /b 1
+          dir out\Tiling11.exe
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build settings app (WinUI 3)
+        run: dotnet publish settings/Tiling11.Settings.csproj -c Release -r win-x64 -p:Platform=x64 -o out/settings
+
+      - name: Smoke test and memory check
+        shell: pwsh
+        run: |
+          if (!(Test-Path out/settings/Tiling11.Settings.exe)) { throw "Settings app missing" }
+          # First start: the engine starts tiling and opens the settings window.
+          $engine = Start-Process -FilePath (Resolve-Path out/Tiling11.exe) -PassThru
+          try {
+            Start-Sleep -Seconds 15
+            if ($engine.HasExited) { throw "Engine exited during startup: $($engine.ExitCode)" }
+            $settings = Get-Process -Name Tiling11.Settings -ErrorAction SilentlyContinue
+            if (!$settings) { throw "The settings window did not start or crashed" }
+            $engine.Refresh()
+            $ws = [math]::Round($engine.WorkingSet64 / 1MB, 1)
+            $priv = [math]::Round($engine.PrivateMemorySize64 / 1MB, 1)
+            Write-Host "Engine working set: $ws MB, private: $priv MB"
+            "### Memory`nEngine working set: $ws MB, private bytes: $priv MB" >> $env:GITHUB_STEP_SUMMARY
+            if ($ws -gt 50) { throw "Engine uses more than 50 MB" }
+            # Starting the engine again must not start a second engine.
+            Start-Process -FilePath (Resolve-Path out/Tiling11.exe) -Wait
+            if (@(Get-Process -Name Tiling11 -ErrorAction SilentlyContinue).Count -ne 1) { throw "Second engine instance detected" }
+          } finally {
+            Get-Process -Name Tiling11.Settings -ErrorAction SilentlyContinue | Stop-Process -Force
+            if (!$engine.HasExited) { Stop-Process -Id $engine.Id -Force }
+          }
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          $langs = "${env:ProgramFiles(x86)}\Inno Setup 6\Languages"
+          $base = "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages"
+          foreach ($l in @("Korean", "Unofficial/ChineseSimplified", "Unofficial/ChineseTraditional")) {
+            $name = Split-Path $l -Leaf
+            if (!(Test-Path "$langs\$name.isl")) {
+              try { Invoke-WebRequest "$base/$l.isl" -OutFile "$langs\$name.isl" } catch { Write-Warning "Optional installer language $name not available" }
+            }
+          }
+
+      - name: Build installer and portable ZIP
+        shell: pwsh
+        run: |
+          $v = "${{ steps.version.outputs.version }}"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=$v" installer\Tiling11.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force release/portable/Tiling11 | Out-Null
+          Copy-Item out/Tiling11.exe, LICENSE release/portable/Tiling11/
+          Copy-Item out/settings release/portable/Tiling11/settings -Recurse
+          Compress-Archive -Path release/portable/Tiling11 -DestinationPath "release/Tiling11-$v-Portable.zip" -Force
+          Remove-Item release/portable -Recurse -Force
+          Push-Location release
+          $lines = Get-ChildItem -File | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower(), $_.Name }
+          [IO.File]::WriteAllText("$PWD/SHA256SUMS", (($lines -join "`n") + "`n"))  # LF endings for sha256sum -c
+          Get-Content SHA256SUMS
+          Pop-Location
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tiling11-${{ steps.version.outputs.version }}
+          path: release/*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Tiling11-${{ needs.build.outputs.version }}
+          path: release
+
+      - name: Publish release (once per version)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "Release v$VERSION already exists: bump VERSION to publish a new one."
+            exit 0
+          fi
+          cd release
+          sha256sum -c SHA256SUMS
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Tiling11 $VERSION" --latest \
+            --notes "Tiling11 $VERSION for Windows 11. Install with Tiling11-$VERSION-Setup.exe; installed copies update themselves." \
+            "Tiling11-$VERSION-Setup.exe" "Tiling11-$VERSION-Portable.zip" SHA256SUMS
