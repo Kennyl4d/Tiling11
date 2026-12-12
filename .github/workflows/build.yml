@@ -36,6 +36,14 @@ jobs:
       - name: Check translations and generated files
         run: python tools/generate.py --check
 
+      - name: Check release notes
+        shell: pwsh
+        run: |
+          $v = "${{ steps.version.outputs.version }}"
+          if (!(Select-String -Path CHANGELOG.md -Pattern "^## $([regex]::Escape($v))\s*$" -Quiet)) {
+            throw "CHANGELOG.md has no '## $v' section"
+          }
+
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
@@ -134,6 +142,8 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           name: Tiling11-${{ needs.build.outputs.version }}
@@ -150,8 +160,12 @@ jobs:
             echo "Release v$VERSION already exists: bump VERSION to publish a new one."
             exit 0
           fi
+          # Release notes: the "## <version>" section of CHANGELOG.md, followed by install instructions.
+          awk -v v="$VERSION" '$0 == "## " v {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+          test -s notes.md
+          printf '\n### Installation\n\nDownload and run `Tiling11-%s-Setup.exe`. Installed copies update themselves automatically.\n' "$VERSION" >> notes.md
           cd release
           sha256sum -c SHA256SUMS
           gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Tiling11 $VERSION" --latest \
-            --notes "Tiling11 $VERSION for Windows 11. Install with Tiling11-$VERSION-Setup.exe; installed copies update themselves." \
+            --notes-file ../notes.md \
             "Tiling11-$VERSION-Setup.exe" "Tiling11-$VERSION-Portable.zip" SHA256SUMS

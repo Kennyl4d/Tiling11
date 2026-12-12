@@ -2,65 +2,65 @@
 
 <h1 align="center">Tiling11</h1>
 
-<p align="center">Tiling automatico delle finestre per Windows 11, leggero e senza fronzoli.</p>
+<p align="center">Lightweight automatic window tiling for Windows 11.</p>
 
 <p align="center">
 <a href="../../actions/workflows/build.yml"><img alt="Build" src="https://github.com/Kennyl4d/Tiling11/actions/workflows/build.yml/badge.svg?branch=main"></a>
 </p>
 
-Tiling11 ordina da solo le finestre quando le apri, le chiudi, le riduci a icona o le sposti. Non aggiunge barre, dock o pannelli sopra le finestre e non cerca di imitare gli ambienti desktop tiling di Linux: fa solo il tiling automatico.
+Tiling11 arranges your windows automatically when you open, close, minimize or move them. It adds no bars, docks or panels on top of your windows and does not try to imitate Linux tiling desktops: it just tiles.
 
-## Funzionalità
+## Features
 
-- **Tiling automatico** su ogni monitor, con cinque disposizioni: Spirale, Area principale e pila, Colonne, Righe, Griglia.
-- **Animazioni fluide** sincronizzate con la frequenza del monitor (durata regolabile o disattivabili).
-- **Distanza tra le finestre e margini dello schermo** regolabili, scalati automaticamente con il ridimensionamento dello schermo (100%, 125%, 150%…).
-- **Scambio delle finestre trascinandole**: rilascia una finestra sopra un'altra per scambiarle. Ridimensionando la finestra principale cambia la dimensione dell'area principale.
-- **Barra delle applicazioni**: compatibile con tutte le impostazioni standard di Windows 11.
-  - Con **"Nascondi automaticamente la barra delle applicazioni"** resta libera una sottile striscia sul bordo (2 px, regolabile): la barra compare normalmente quando porti il puntatore in basso e si apre sopra le finestre, non sotto.
-  - Con la barra sempre visibile, di **dimensione predefinita o piccola**, le finestre si fermano esattamente sopra la barra: lo spazio viene letto da Windows, quindi ogni cambio di impostazione viene applicato subito.
-  - Tiling11 non cambia mai l'ordine di sovrapposizione (z-order) delle finestre e non le rende mai "sempre in primo piano".
-- **Giochi**: il tiling si sospende quando un gioco, un video o una presentazione è a schermo intero. I giochi in finestra vengono riconosciuti (database dei giochi di Xbox Game Bar, cartelle di Steam, Epic, GOG, Xbox, EA, Ubisoft e motori come Unity e Unreal) e non vengono mai spostati; mentre un gioco è in primo piano Tiling11 non fa nulla.
-- **App escluse**: scegli i programmi da non ordinare mai.
-- **Finestre libere automatiche**: finestre di dialogo, finestre non ridimensionabili, popup, finestre "sempre in primo piano" e app in esecuzione come amministratore restano libere.
-- **Desktop virtuali**: ogni desktop viene ordinato separatamente e l'ordine delle finestre si conserva quando cambi desktop.
-- **Aggiornamenti automatici**: Tiling11 controlla GitHub una volta al giorno e si aggiorna da solo in background, senza aprire l'installer (disattivabile). Dalla pagina Informazioni puoi anche cercare e installare gli aggiornamenti con un clic. Il file scaricato viene verificato con il checksum SHA-256 pubblicato nella release.
-- **Lingua automatica**: segue la lingua di Windows. Lingue supportate (le stesse di CoverPrint): inglese, italiano, ceco, tedesco, spagnolo, francese, giapponese, coreano, polacco, portoghese (Brasile), russo, turco, cinese semplificato e cinese tradizionale. Se la lingua di sistema non è tra queste viene usato l'inglese.
+- **Automatic tiling** on every monitor, with five layouts: Spiral, Main area and stack, Columns, Rows, Grid.
+- **Smooth animations** synchronized with the display refresh (adjustable duration, can be turned off).
+- **Adjustable gap between windows and screen margins**, automatically scaled with display scaling (100%, 125%, 150%…).
+- **Swap windows by dragging**: drop a window onto another one to swap them. Resizing the main window changes the size of the main area.
+- **Taskbar**: compatible with every standard Windows 11 taskbar setting.
+  - With **"Automatically hide the taskbar"** a thin strip stays free on its edge (2 px, adjustable): the taskbar appears as usual when you move the pointer to the bottom and opens above the windows, never under them.
+  - With an always-visible taskbar, **default or small**, windows stop exactly above it: the space is read from Windows, so every setting change is applied immediately.
+  - Tiling11 never changes the stacking order (z-order) of windows and never makes them "always on top".
+- **Games**: tiling pauses while a game, video or presentation is in full screen. Windowed games are recognized (Xbox Game Bar game database, Steam, Epic, GOG, Xbox, EA and Ubisoft folders, Unity and Unreal engines) and are never moved; while a game is in the foreground Tiling11 does nothing.
+- **Excluded apps**: choose programs that are never tiled.
+- **Automatic floating windows**: dialogs, non-resizable windows, popups, always-on-top windows and apps running as administrator stay floating.
+- **Virtual desktops**: each desktop is tiled separately and window order is kept when you switch desktops.
+- **Automatic updates**: Tiling11 checks GitHub once a day and updates itself in the background, without opening the installer (can be turned off). From the About page you can also check for and install updates with one click. The download is verified against the SHA-256 checksum published with the release.
+- **Automatic language**: follows the Windows display language. Supported languages: English, Italian, Czech, German, Spanish, French, Japanese, Korean, Polish, Portuguese (Brazil), Russian, Turkish, Simplified Chinese and Traditional Chinese. Any other language falls back to English.
 
-## Leggerezza
+## Lightweight by design
 
-Tiling11 è diviso in due programmi:
+Tiling11 is split into two programs:
 
-| Componente | Tecnologia | Quando è in esecuzione | Memoria |
+| Component | Technology | Runs | Memory |
 |---|---|---|---|
-| `Tiling11.exe` (motore) | C++ nativo / Win32 | sempre | pochi MB |
-| `Tiling11.Settings.exe` (impostazioni) | WinUI 3 | solo mentre la finestra delle impostazioni è aperta | si chiude del tutto quando chiudi la finestra |
+| `Tiling11.exe` (engine) | native C++ / Win32 | always | a few MB |
+| `Tiling11.Settings.exe` (settings) | WinUI 3 | only while the settings window is open | exits completely when you close the window |
 
-Il motore non usa timer di polling: si attiva solo quando Windows segnala un evento (finestra aperta, chiusa, spostata…), quindi a riposo non consuma CPU. Le animazioni girano su un thread che dorme finché non c'è qualcosa da muovere. La CI misura la memoria del motore a ogni build e fallisce se supera i 50 MB.
+The engine does not poll: it wakes up only when Windows reports an event (a window opened, closed, moved…), so it uses no CPU while idle. Animations run on a thread that sleeps until something has to move. CI measures the engine's memory on every build and fails if it exceeds 50 MB.
 
-## Installazione
+## Installation
 
-1. Scarica `Tiling11-x.y.z-Setup.exe` dalla pagina [Releases](../../releases/latest).
-2. Avvialo: l'installazione è per l'utente corrente e non chiede i permessi di amministratore.
-3. Al primo avvio si aprono le impostazioni. Tiling11 parte con Windows (disattivabile).
+1. Download `Tiling11-x.y.z-Setup.exe` from [Releases](../../releases/latest).
+2. Run it: it installs for the current user and does not ask for administrator rights.
+3. The settings open on first start. Tiling11 starts with Windows (can be turned off).
 
-È disponibile anche una versione portatile (`Tiling11-x.y.z-Portable.zip`).
+A portable version (`Tiling11-x.y.z-Portable.zip`) is also available.
 
-**Requisiti:** Windows 11 a 64 bit.
+**Requirements:** Windows 11, 64-bit.
 
-## Uso
+## Usage
 
-- **Icona nell'area di notifica**: clic per aprire le impostazioni, clic destro per *Riordina le finestre ora*, *Sospendi il tiling* ed *Esci*.
-- **Impostazioni**: avvia di nuovo Tiling11 dal menu Start (funziona anche se hai nascosto l'icona).
-- Le modifiche nelle impostazioni si applicano subito, senza pulsante Salva.
+- **Notification area icon**: click to open the settings, right-click for *Rearrange windows now*, *Pause tiling* and *Exit*.
+- **Settings**: start Tiling11 again from the Start menu (works even when the icon is hidden).
+- Changes in the settings apply immediately, there is no Save button.
 
-Le impostazioni sono salvate in `%APPDATA%\Tiling11\settings.ini`.
+Settings are stored in `%APPDATA%\Tiling11\settings.ini`.
 
-## Compilazione
+## Building
 
-La CI ([build.yml](.github/workflows/build.yml)) compila tutto su Windows e pubblica una release ogni volta che cambia il file `VERSION`.
+CI ([build.yml](.github/workflows/build.yml)) builds everything on Windows and publishes a release whenever the `VERSION` file changes.
 
-Requisiti: Visual Studio 2022 (C++ desktop), .NET SDK 10, Python 3, Inno Setup 6.
+Requirements: Visual Studio 2022 (C++ desktop workload), .NET SDK 10, Python 3, Inno Setup 6.
 
 ```bat
 python tools\generate.py
@@ -71,13 +71,13 @@ dotnet publish settings\Tiling11.Settings.csproj -c Release -r win-x64 -p:Platfo
 ISCC /DAppVersion=1.0.0 installer\Tiling11.iss
 ```
 
-- Le traduzioni si modificano in [i18n/translations.json](i18n/translations.json); `tools/generate.py` genera i file per il motore e per le impostazioni e controlla che ogni lingua abbia tutte le stringhe.
-- Per pubblicare una nuova versione: aggiorna `VERSION`, esegui `python tools/generate.py` e fai il push su `main`.
+- Translations live in [i18n/translations.json](i18n/translations.json); `tools/generate.py` generates the files for the engine and the settings app and checks that every language has every string.
+- To publish a new version: update `VERSION`, add its notes to [CHANGELOG.md](CHANGELOG.md), run `python tools/generate.py` and push to `main`.
 
-## Licenza
+## License
 
-GNU General Public License, solo versione 3 (GPL-3.0-only). Vedi [LICENSE](LICENSE).
+GNU General Public License, version 3 only (GPL-3.0-only). See [LICENSE](LICENSE).
 
-## Autore
+## Author
 
 **KENNY**
