@@ -81,6 +81,7 @@ Config LoadConfig() {
     c.restoreMaximized = ReadBool(f, L"Tiling", L"RestoreMaximized", c.restoreMaximized);
     c.dragSwap = ReadBool(f, L"Tiling", L"DragSwap", c.dragSwap);
     c.maxWindows = ReadInt(f, L"Tiling", L"MaxWindows", c.maxWindows, 0, 32);
+    c.smartFit = ReadBool(f, L"Tiling", L"SmartFit", c.smartFit);
 
     c.gap = ReadInt(f, L"Spacing", L"Gap", c.gap, 0, 100);
     c.marginTop = ReadInt(f, L"Spacing", L"MarginTop", c.marginTop, 0, 200);

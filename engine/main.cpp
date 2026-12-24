@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -29,20 +30,36 @@ const UINT_PTR TIMER_UPDATE_INSTALL = 5;
 const UINT_PTR TIMER_RETILE_LATER = 6;
 const UINT_PTR TIMER_DRAG = 7;
 const UINT_PTR TIMER_HOTKEYS_RESUME = 8;
+const UINT_PTR TIMER_SETTLE = 9;
 
 const UINT kDebounceMs = 50;
 const UINT kShowDebounceMs = 15;  // new windows are placed as early as possible
 const UINT kLateMs = 450;         // second pass for apps that restore their own position after showing
 const UINT kLaterMs = 1500;       // third pass for apps that set their title or style late
 const UINT kDragStepMs = 8;       // live preview while dragging (coalesced, at most one step per timer)
+const UINT kHeldMs = 40;           // retry while the user is still dragging a window
+const UINT kSettleMs = 120;       // when moved windows are checked for a size they refused
+const DWORD kMinSizeTtlMs = 10000;  // how long a minimum size reported by a window is trusted
 const DWORD kPrePlaceMs = 1000;   // how long a window that is still hidden by its app may keep a slot
 
 // Windows on one monitor and the layout computed for them.
 struct Group {
     HMONITOR monitor = nullptr;
     RECT area{};  // tile area (work area minus margins)
-    std::vector<HWND> wins;
+    std::vector<HWND> order;  // windows in the order the user gave them
+    std::vector<HWND> wins;   // window in each tile: differs from `order` when some need a larger tile
+    int kind = 0;             // layout in use: differs from the chosen one when windows do not fit in it
     layout::Result res;
+};
+
+// Smallest size (whole window rect) a window accepts.
+struct MinSize {
+    SIZE reported{};  // answer to WM_GETMINMAXINFO
+    SIZE learned{};   // size kept by the window when it was asked for a smaller one
+    DWORD askedAt = 0;
+    bool asked = false;
+    UINT dpi = 0;
+    int refusals = 0;
 };
 
 struct PlacementState {
@@ -67,7 +84,7 @@ struct DragState {
 
 enum HookMode { HOOKS_NONE, HOOKS_MINIMAL, HOOKS_FULL };
 
-using OverrideKey = std::pair<uintptr_t, int>;  // monitor, window count
+using OverrideKey = std::tuple<uintptr_t, int, int>;  // monitor, window count, layout
 
 HINSTANCE g_inst = nullptr;
 HWND g_hwnd = nullptr;
@@ -83,6 +100,8 @@ std::unordered_map<HWND, HMONITOR> g_monitorHint;    // monitor of windows just 
 std::unordered_map<HWND, DWORD> g_prePlace;          // windows shown but still cloaked by their app
 std::unordered_set<HWND> g_restoreNow;               // new maximized windows to restore into their tile
 std::unordered_set<HWND> g_floating;                 // windows taken out of the layout with a shortcut
+std::unordered_set<HWND> g_dragBorn;                 // new windows that appeared while being dragged (browser tabs)
+std::unordered_map<HWND, MinSize> g_minSize;
 bool g_hotkeysSuspended = false;
 DragState g_drag;
 bool g_paused = false;
@@ -298,19 +317,92 @@ RECT VisibleRect(HWND hwnd, const RECT& wr) {
 }
 
 OverrideKey KeyOf(const Group& g) {
-    return OverrideKey{reinterpret_cast<uintptr_t>(g.monitor), static_cast<int>(g.wins.size())};
+    return OverrideKey{reinterpret_cast<uintptr_t>(g.monitor), static_cast<int>(g.wins.size()), g.kind};
 }
 
+const layout::Ratios* FindOverrides(const OverrideKey& key) {
+    auto it = g_overrides.find(key);
+    return it == g_overrides.end() ? nullptr : &it->second;
+}
+
+layout::Rect ToLayout(const RECT& r) { return layout::Rect{r.left, r.top, r.right, r.bottom}; }
+
 layout::Result ComputeGroup(const Group& g) {
-    double scale = MonitorScale(g.monitor);
-    layout::Rect la{g.area.left, g.area.top, g.area.right, g.area.bottom};
-    auto ov = g_overrides.find(KeyOf(g));
-    return layout::Compute(g_cfg.layout, la, static_cast<int>(g.wins.size()), g_cfg.masterRatio / 100.0,
-                           Scaled(g_cfg.gap, scale), ov == g_overrides.end() ? nullptr : &ov->second);
+    return layout::Compute(g.kind, ToLayout(g.area), static_cast<int>(g.wins.size()), g_cfg.masterRatio / 100.0,
+                           Scaled(g_cfg.gap, MonitorScale(g.monitor)), FindOverrides(KeyOf(g)));
+}
+
+// Asks a window for its minimum size. The answer is cached; a busy window is asked again later.
+void AskMinSize(HWND hwnd) {
+    MinSize& m = g_minSize[hwnd];
+    DWORD now = GetTickCount();
+    UINT dpi = GetDpiForWindow(hwnd);
+    if (dpi != m.dpi) {
+        m = MinSize{};
+        m.dpi = dpi;
+    }
+    if (m.asked && now - m.askedAt < kMinSizeTtlMs) return;
+    if (IsHungAppWindow(hwnd)) return;
+    MINMAXINFO info{};
+    info.ptMaxSize = POINT{GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    info.ptMaxTrackSize = POINT{GetSystemMetrics(SM_CXMAXTRACK), GetSystemMetrics(SM_CYMAXTRACK)};
+    info.ptMinTrackSize = POINT{GetSystemMetrics(SM_CXMINTRACK), GetSystemMetrics(SM_CYMINTRACK)};
+    DWORD_PTR result = 0;
+    if (!SendMessageTimeoutW(hwnd, WM_GETMINMAXINFO, 0, reinterpret_cast<LPARAM>(&info), SMTO_ABORTIFHUNG | SMTO_BLOCK,
+                             40, &result)) {
+        return;
+    }
+    m.asked = true;
+    m.askedAt = now;
+    auto sane = [](LONG v) { return v > 0 && v < 16000 ? v : 0; };
+    m.reported = SIZE{sane(info.ptMinTrackSize.x), sane(info.ptMinTrackSize.y)};
+}
+
+// Minimum visible size (without the invisible borders), as the layout needs it.
+layout::Size MinVisible(HWND hwnd) {
+    auto it = g_minSize.find(hwnd);
+    if (!g_cfg.smartFit || it == g_minSize.end()) return layout::Size{};
+    const MinSize& m = it->second;
+    RECT wr, in{};
+    if (!IsZoomed(hwnd) && !IsIconic(hwnd) && GetWindowRect(hwnd, &wr)) in = FrameInsets(hwnd, wr);
+    int w = std::max(m.reported.cx, m.learned.cx), h = std::max(m.reported.cy, m.learned.cy);
+    return layout::Size{std::max(0, w - static_cast<int>(in.left + in.right)),
+                        std::max(0, h - static_cast<int>(in.top + in.bottom))};
+}
+
+// Chooses the tile of every window (and, when needed, another layout) so that each one is
+// completely visible. `order` itself is left alone: windows go back once there is room.
+void FitGroup(Group& g, int kind) {
+    g.kind = kind;
+    g.wins = g.order;
+    if (!g_cfg.smartFit || g.order.empty()) return;
+    std::vector<layout::Size> mins;
+    for (HWND h : g.order) mins.push_back(MinVisible(h));
+    layout::Fit fit = layout::FitWindows(
+        kind, ToLayout(g.area), mins, g_cfg.masterRatio / 100.0, Scaled(g_cfg.gap, MonitorScale(g.monitor)),
+        [&](int k) {
+            return FindOverrides(OverrideKey{reinterpret_cast<uintptr_t>(g.monitor), static_cast<int>(g.order.size()), k});
+        });
+    g.kind = fit.kind;
+    for (size_t i = 0; i < g.order.size(); ++i) g.wins[fit.slot[i]] = g.order[i];
+}
+
+// Makes the arrangement on screen the preferred one, before the user changes it by hand.
+void AdoptArrangement(const Group& g) {
+    size_t next = 0;
+    std::unordered_set<HWND> members(g.wins.begin(), g.wins.end());
+    std::vector<HWND> alive;
+    for (HWND h : g.wins) {
+        if (InOrder(h)) alive.push_back(h);
+    }
+    for (HWND& h : g_order) {
+        if (members.count(h) && next < alive.size()) h = alive[next++];
+    }
 }
 
 struct ArrangeOptions {
     bool force = false;
+    bool keepTiles = false;  // every window stays in the tile it has (edges are being dragged)
     bool live = false;     // live drag step: windows move at once and slow windows are not flooded
     HWND skip = nullptr;   // window being dragged by the user: never moved
     const std::unordered_set<HWND>* instant = nullptr;  // windows placed without animation
@@ -324,11 +416,24 @@ bool Arrange(std::vector<Group>& groups, const ArrangeOptions& o) {
     bool busy = AnimatorBusy();
     bool behind = false;
     for (Group& g : groups) {
+        if (!o.keepTiles) FitGroup(g, g_cfg.layout);
         g.res = ComputeGroup(g);
         for (size_t i = 0; i < g.res.tiles.size() && i < g.wins.size(); ++i) {
             HWND h = g.wins[i];
             if (h == o.skip) continue;
-            const layout::Rect& t = g.res.tiles[i];
+            layout::Rect t = g.res.tiles[i];
+            if (g_cfg.smartFit && !o.live) {
+                // No tile is large enough: overlap a neighbour rather than leave the screen.
+                layout::Size min = MinVisible(h);
+                if (min.w > t.Width() && min.w <= g.area.right - g.area.left) {
+                    t.left = std::min<int>(t.left, g.area.right - min.w);
+                    t.right = t.left + min.w;
+                }
+                if (min.h > t.Height() && min.h <= g.area.bottom - g.area.top) {
+                    t.top = std::min<int>(t.top, g.area.bottom - min.h);
+                    t.bottom = t.top + min.h;
+                }
+            }
             RECT wr;
             if (!GetWindowRect(h, &wr)) continue;
             RECT in = FrameInsets(h, wr);
@@ -368,11 +473,64 @@ bool Arrange(std::vector<Group>& groups, const ArrangeOptions& o) {
             moves.push_back(MoveItem{h, wr, desired, instant});
         }
     }
+    if (!moves.empty() && !o.live && g_cfg.smartFit) SetTimer(g_hwnd, TIMER_SETTLE, o.animMs + kSettleMs, nullptr);
     AnimatorRun(std::move(moves), o.animMs);
     return behind;
 }
 
+// Some apps enforce a minimum size they do not report. Once the windows have come to rest, a window
+// found larger than its tile twice in a row has refused the size: remember it and arrange again.
+void CheckSettled() {
+    KillTimer(g_hwnd, TIMER_SETTLE);
+    if (g_drag.hwnd || g_paused || !g_cfg.enabled || !g_cfg.smartFit) return;
+    if (AnimatorBusy()) {
+        SetTimer(g_hwnd, TIMER_SETTLE, kSettleMs, nullptr);
+        return;
+    }
+    bool again = false, learned = false;
+    for (const Group& g : g_groups) {
+        // Apps such as terminals round their size to whole characters: that is not a refusal.
+        int slack = Scaled(16, MonitorScale(g.monitor));
+        for (HWND h : g.wins) {
+            auto st = g_state.find(h);
+            auto min = g_minSize.find(h);
+            RECT wr;
+            if (st == g_state.end() || min == g_minSize.end() || IsZoomed(h) || IsIconic(h) || IsHungAppWindow(h) ||
+                !GetWindowRect(h, &wr)) {
+                continue;
+            }
+            const RECT& want = st->second.target;
+            LONG w = wr.right - wr.left, ht = wr.bottom - wr.top;
+            bool wide = w > want.right - want.left + slack, tall = ht > want.bottom - want.top + slack;
+            MinSize& m = min->second;
+            if (wr.left != want.left || wr.top != want.top || (!wide && !tall)) {
+                m.refusals = 0;
+                continue;
+            }
+            if (++m.refusals < 2) {
+                again = true;
+                continue;
+            }
+            m.refusals = 0;
+            if (wide && w > m.learned.cx) {
+                m.learned.cx = w;
+                learned = true;
+            }
+            if (tall && ht > m.learned.cy) {
+                m.learned.cy = ht;
+                learned = true;
+            }
+        }
+    }
+    if (learned) ScheduleRetile(0, true);
+    if (again) SetTimer(g_hwnd, TIMER_SETTLE, kSettleMs, nullptr);
+}
+
 void SetHookMode(HookMode mode);
+
+bool MouseButtonDown() {
+    return (GetAsyncKeyState(VK_LBUTTON) & 0x8000) || (GetAsyncKeyState(VK_RBUTTON) & 0x8000);
+}
 
 void EndDrag() {
     if (g_drag.hook) UnhookWinEvent(g_drag.hook);
@@ -382,9 +540,12 @@ void EndDrag() {
 
 void Retile(bool force) {
     if (g_drag.hwnd) {
-        // Safety net in case the end of a drag was never reported.
-        bool mouseDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) || (GetAsyncKeyState(VK_RBUTTON) & 0x8000);
-        if (IsWindow(g_drag.hwnd) && mouseDown) return;
+        // Try again after the drag. This is also the safety net if its end is never reported (a browser
+        // tab dropped back into another window destroys the window that was being dragged).
+        if (IsWindow(g_drag.hwnd) && MouseButtonDown()) {
+            ScheduleRetile(kHeldMs, force);
+            return;
+        }
         EndDrag();
     }
     if (!g_cfg.enabled) {
@@ -426,6 +587,25 @@ void Retile(bool force) {
         ++it;
     }
 
+    // A window born under the pointer with a button held down is a tab being torn off a browser (or
+    // terminal, editor...). Leave everything alone until the user drops it: moving it now would fight
+    // with the drag. It then glides from where it was dropped to its tile.
+    for (auto it = g_dragBorn.begin(); it != g_dragBorn.end();) {
+        it = IsWindow(*it) ? std::next(it) : g_dragBorn.erase(it);
+    }
+    if (!g_firstPass && MouseButtonDown()) {
+        bool held = false;
+        for (HWND h : ctx.windows) {
+            if (InOrder(h)) continue;
+            g_dragBorn.insert(h);
+            held = true;
+        }
+        if (held) {
+            ScheduleRetile(kHeldMs, force);
+            return;
+        }
+    }
+
     // Drop windows that disappeared, keep the order of the others. Windows cloaked because they are
     // on another virtual desktop keep their place, so switching desktops does not reshuffle them.
     auto keep = [&](HWND h) { return present.count(h) || (IsWindow(h) && IsWindowVisible(h) && IsCloaked(h)); };
@@ -442,6 +622,9 @@ void Retile(bool force) {
     for (auto it = g_floating.begin(); it != g_floating.end();) {
         it = IsWindow(*it) ? std::next(it) : g_floating.erase(it);
     }
+    for (auto it = g_minSize.begin(); it != g_minSize.end();) {
+        it = IsWindow(it->first) ? std::next(it) : g_minSize.erase(it);
+    }
 
     // New windows, newest last (EnumWindows lists the topmost, i.e. most recent, first). They are
     // placed at once rather than animated: the system is already playing their open animation.
@@ -451,7 +634,7 @@ void Retile(bool force) {
         if (InOrder(*it)) continue;
         bool firstSight = g_seen.insert(*it).second;
         if (firstSight && !g_firstPass && g_cfg.restoreMaximized && IsZoomed(*it)) g_restoreNow.insert(*it);
-        if (!g_firstPass) instant.insert(*it);
+        if (!g_firstPass && !g_dragBorn.erase(*it)) instant.insert(*it);
         fresh.push_back(*it);
     }
     g_firstPass = false;
@@ -474,7 +657,10 @@ void Retile(bool force) {
             g->monitor = mon;
             g->area = TileArea(mon, MonitorScale(mon));
         }
-        if (g_cfg.maxWindows <= 0 || static_cast<int>(g->wins.size()) < g_cfg.maxWindows) g->wins.push_back(h);
+        if (g_cfg.maxWindows <= 0 || static_cast<int>(g->order.size()) < g_cfg.maxWindows) {
+            g->order.push_back(h);
+            if (g_cfg.smartFit) AskMinSize(h);
+        }
     }
     g_monitorHint.clear();
 
@@ -498,9 +684,16 @@ void CALLBACK DragEventProc(HWINEVENTHOOK, DWORD, HWND hwnd, LONG idObject, LONG
 }
 
 void OnMoveSizeStart(HWND hwnd) {
-    if (!g_cfg.enabled || g_paused || !InOrder(hwnd)) return;
+    if (!g_cfg.enabled || g_paused) return;
     EndDrag();
-    AnimatorCancel();
+    if (!InOrder(hwnd)) {
+        // Not tiled (yet), for example a browser tab that has just become a window: nothing is
+        // arranged until it is dropped.
+        g_drag.hwnd = hwnd;
+        g_dragBorn.insert(hwnd);
+        return;
+    }
+    AnimatorStop(hwnd);
     KillTimer(g_hwnd, TIMER_RETILE);
     g_drag.hwnd = hwnd;
     RECT wr{};
@@ -563,6 +756,15 @@ bool ResizeStep(const RECT& visible) {
     }
     if (moved.empty()) return false;
     std::sort(moved.begin(), moved.end());  // outer cuts first: they define the area of inner ones
+    // Windows cannot be squeezed below their minimum size: the edge stops there.
+    auto squeezed = [&]() {
+        long long sum = 0;
+        layout::Result r = ComputeGroup(g);
+        for (size_t i = 0; i < r.tiles.size() && i < g.wins.size(); ++i) {
+            if (g.wins[i] != g_drag.hwnd) sum += layout::Overflow(r.tiles[i], MinVisible(g.wins[i]));
+        }
+        return sum;
+    };
     layout::Ratios& ov = g_overrides[KeyOf(g)];
     for (const auto& m : moved) {
         layout::Result r = ComputeGroup(g);
@@ -575,11 +777,24 @@ bool ResizeStep(const RECT& visible) {
                                : now[3] + r.gapAfter;
         double share = s->vertical ? (line - s->area.left) / std::max(1, s->area.Width())
                                    : (line - s->area.top) / std::max(1, s->area.Height());
-        ov[m.first] = std::max(0.05, std::min(0.95, share));
+        double good = s->vertical ? static_cast<double>(s->line - s->area.left) / std::max(1, s->area.Width())
+                                  : static_cast<double>(s->line - s->area.top) / std::max(1, s->area.Height());
+        long long before = squeezed();
+        double wanted = std::max(0.05, std::min(0.95, share));
+        ov[m.first] = wanted;
+        if (squeezed() > before) {
+            for (int i = 0; i < 12; ++i) {
+                double mid = (good + wanted) / 2;
+                ov[m.first] = mid;
+                (squeezed() > before ? wanted : good) = mid;
+            }
+            ov[m.first] = good;
+        }
     }
     std::vector<Group> one{g};
     ArrangeOptions o;
     o.force = true;
+    o.keepTiles = true;
     o.live = true;
     o.skip = g_drag.hwnd;
     return Arrange(one, o);
@@ -604,7 +819,11 @@ std::vector<Group> SwappedGroups(HWND target) {
     std::vector<Group> groups = g_drag.start;
     if (!target) return groups;
     for (Group& g : groups) {
-        for (HWND& h : g.wins) {
+        bool involved = std::find(g.wins.begin(), g.wins.end(), g_drag.hwnd) != g.wins.end() ||
+                        std::find(g.wins.begin(), g.wins.end(), target) != g.wins.end();
+        if (!involved) continue;
+        g.order = g.wins;  // exchange what the user sees
+        for (HWND& h : g.order) {
             if (h == g_drag.hwnd) {
                 h = target;
             } else if (h == target) {
@@ -662,15 +881,21 @@ void OnMoveSizeEnd(HWND hwnd) {
         g_drag.timer = false;
         if (g_drag.mode == DragState::Resizing) {
             DragStep();  // final size
+            AdoptArrangement(g_drag.start[g_drag.group]);  // keep every window where it is now
         } else if (g_drag.mode == DragState::Moving && g_cfg.dragSwap) {
             HWND target = TileUnderCursor();
-            auto a = std::find(g_order.begin(), g_order.end(), hwnd);
-            auto b = std::find(g_order.begin(), g_order.end(), target);
-            if (target && a != g_order.end() && b != g_order.end()) {
-                std::iter_swap(a, b);
+            if (target && InOrder(hwnd) && InOrder(target)) {
+                for (const Group& g : g_drag.start) {
+                    if (std::find(g.wins.begin(), g.wins.end(), hwnd) != g.wins.end() ||
+                        std::find(g.wins.begin(), g.wins.end(), target) != g.wins.end()) {
+                        AdoptArrangement(g);
+                    }
+                }
+                std::iter_swap(std::find(g_order.begin(), g_order.end(), hwnd),
+                               std::find(g_order.begin(), g_order.end(), target));
                 // Across monitors each window takes the other's monitor, wherever it was dropped.
                 for (const Group& g : SwappedGroups(target)) {
-                    for (HWND h : g.wins) {
+                    for (HWND h : g.order) {
                         if (h == hwnd || h == target) g_monitorHint[h] = g.monitor;
                     }
                 }
@@ -758,6 +983,13 @@ void SetEnabled(bool enabled) {
 }
 
 void ResetManualSizes() { g_overrides.clear(); }
+
+// "Rearrange windows": start again from the plain layout and from what the windows report.
+void Rearrange() {
+    ResetManualSizes();
+    g_minSize.clear();
+    ScheduleRetile(0, true);
+}
 
 // Updates are installed only when no game or full-screen app is in front, even while tiling is off.
 void TryInstallUpdate() {
@@ -848,7 +1080,23 @@ void SwapInOrder(HWND a, HWND b) {
 }
 
 void ChangeLayout(int step) {
-    g_cfg.layout = (g_cfg.layout + step + layout::KindCount) % layout::KindCount;
+    // Skip layouts that would be replaced at once because the open windows do not fit in them.
+    const Group* shown = nullptr;
+    size_t gi = 0, wi = 0;
+    if (FindTile(ActiveWindow(), gi, wi)) {
+        shown = &g_groups[gi];
+    } else if (!g_groups.empty()) {
+        shown = &g_groups[0];
+    }
+    int next = g_cfg.layout;
+    for (int i = 0; i < layout::KindCount; ++i) {
+        next = (next + step + layout::KindCount) % layout::KindCount;
+        if (!shown || !g_cfg.enabled) break;
+        Group trial = *shown;
+        FitGroup(trial, next);
+        if (trial.kind == next && next != shown->kind) break;
+    }
+    g_cfg.layout = next;
     WriteConfigInt(L"Tiling", L"Layout", g_cfg.layout);
     ResetManualSizes();
     ScheduleRetile(0, true);
@@ -910,8 +1158,7 @@ void OnHotkey(int action) {
             ChangeRatio(-5);
             break;
         case HK_RETILE:
-            ResetManualSizes();
-            ScheduleRetile(0, true);
+            Rearrange();
             break;
         case HK_SETTINGS:
             LaunchSettings(nullptr);
@@ -937,7 +1184,9 @@ void OnHotkey(int action) {
             } else {
                 other = (i + 1) % n;
             }
-            SwapInOrder(h, wins[other]);
+            HWND with = wins[other];
+            AdoptArrangement(g_groups[g]);
+            SwapInOrder(h, with);
             break;
         }
     }
@@ -973,8 +1222,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 ScheduleRetile(kDebounceMs, true);
                 break;
             case CMD_RETILE:
-                ResetManualSizes();
-                ScheduleRetile(0, true);
+                Rearrange();
                 break;
             case CMD_OPEN_SETTINGS:
                 LaunchSettings(nullptr);
@@ -1014,6 +1262,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     break;
                 case TIMER_UPDATE_INSTALL:
                     TryInstallUpdate();
+                    break;
+                case TIMER_SETTLE:
+                    CheckSettled();
                     break;
                 case TIMER_HOTKEYS_RESUME:
                     SuspendHotkeys(false);
@@ -1062,8 +1313,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     LaunchSettings(nullptr);
                     break;
                 case MENU_RETILE:
-                    ResetManualSizes();
-                    ScheduleRetile(0, true);
+                    Rearrange();
                     break;
                 case MENU_PAUSE:
                     WriteConfigBool(L"Tiling", L"Enabled", !g_cfg.enabled);

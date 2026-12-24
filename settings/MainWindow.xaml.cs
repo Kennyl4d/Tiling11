@@ -162,6 +162,7 @@ public sealed partial class MainWindow : Window
             MaxWindowsBox.Value = _config.MaxWindows;
 
             LayoutCombo.SelectedIndex = _config.Layout;
+            SmartFitToggle.IsOn = _config.SmartFit;
             RatioSlider.Value = _config.MasterRatio;
             GapBox.Value = _config.Gap;
             MarginTopBox.Value = _config.MarginTop;
@@ -216,6 +217,7 @@ public sealed partial class MainWindow : Window
         c.DragSwap = DragSwapToggle.IsOn;
         c.MaxWindows = Num(MaxWindowsBox, c.MaxWindows);
         c.Layout = Math.Clamp(LayoutCombo.SelectedIndex, 0, 9);
+        c.SmartFit = SmartFitToggle.IsOn;
         c.MasterRatio = (int)Math.Round(RatioSlider.Value);
         c.Gap = Num(GapBox, c.Gap);
         c.MarginTop = Num(MarginTopBox, c.MarginTop);

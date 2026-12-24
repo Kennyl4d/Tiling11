@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace layout {
 namespace {
@@ -155,6 +156,101 @@ void CenteredMaster(Builder& b, const Rect& area, int count, double ratio, std::
     }
 }
 
+// Minimum cost assignment of rows to columns (Hungarian algorithm, O(n^3)).
+std::vector<int> Assign(const std::vector<std::vector<long long>>& cost) {
+    const int n = static_cast<int>(cost.size());
+    const long long inf = std::numeric_limits<long long>::max() / 4;
+    std::vector<long long> u(n + 1), v(n + 1);
+    std::vector<int> row(n + 1), way(n + 1);  // row[j] = row assigned to column j (1-based)
+    for (int i = 1; i <= n; ++i) {
+        row[0] = i;
+        int j0 = 0;
+        std::vector<long long> least(n + 1, inf);
+        std::vector<char> used(n + 1, 0);
+        do {
+            used[j0] = 1;
+            int i0 = row[j0], j1 = 0;
+            long long delta = inf;
+            for (int j = 1; j <= n; ++j) {
+                if (used[j]) continue;
+                long long c = cost[i0 - 1][j - 1] - u[i0] - v[j];
+                if (c < least[j]) {
+                    least[j] = c;
+                    way[j] = j0;
+                }
+                if (least[j] < delta) {
+                    delta = least[j];
+                    j1 = j;
+                }
+            }
+            for (int j = 0; j <= n; ++j) {
+                if (used[j]) {
+                    u[row[j]] += delta;
+                    v[j] -= delta;
+                } else {
+                    least[j] -= delta;
+                }
+            }
+            j0 = j1;
+        } while (row[j0] != 0);
+        do {
+            int j1 = way[j0];
+            row[j0] = row[j1];
+            j0 = j1;
+        } while (j0);
+    }
+    std::vector<int> result(n);
+    for (int j = 1; j <= n; ++j) result[row[j] - 1] = j - 1;
+    return result;
+}
+
+// Best placement of the windows within one computed layout.
+Fit FitTiles(int kind, const Rect& area, const std::vector<Rect>& tiles, const std::vector<Size>& mins) {
+    const int n = static_cast<int>(mins.size());
+    Fit fit;
+    fit.kind = kind;
+    fit.slot.resize(n);
+    bool ok = true;
+    for (int i = 0; i < n; ++i) {
+        fit.slot[i] = i;
+        ok = ok && Overflow(tiles[i], mins[i]) == 0;
+    }
+    if (ok) return fit;
+    // By priority: least overflow, smallest tile for the windows that do not fit in their own,
+    // fewest windows moved, shortest moves.
+    const double total = std::max(1.0, static_cast<double>(area.Width()) * area.Height());
+    std::vector<std::vector<long long>> cost(n, std::vector<long long>(n));
+    for (int i = 0; i < n; ++i) {
+        bool misfit = Overflow(tiles[i], mins[i]) > 0;
+        for (int s = 0; s < n; ++s) {
+            long long c = Overflow(tiles[s], mins[i]) * 1000000000LL;
+            if (misfit) {
+                double share = static_cast<double>(tiles[s].Width()) * tiles[s].Height() / total;
+                c += std::llround(share * 200) * 100000LL;
+            }
+            if (s != i) c += 100 + std::abs(s - i);
+            cost[i][s] = c;
+        }
+    }
+    fit.slot = Assign(cost);
+    for (int i = 0; i < n; ++i) fit.overflow += Overflow(tiles[fit.slot[i]], mins[i]);
+    return fit;
+}
+
+// Layouts to try when one cannot hold the windows, most similar first.
+const int kAlternatives[KindCount][KindCount - 1] = {
+    /* Spiral      */ {Fibonacci, SpiralRight, Master, MasterRight, Centered, MasterTop, Grid, Columns, Rows},
+    /* Master      */ {Spiral, Fibonacci, MasterRight, SpiralRight, Centered, MasterTop, Grid, Columns, Rows},
+    /* Columns     */ {Centered, Master, MasterRight, Spiral, SpiralRight, Fibonacci, Grid, MasterTop, Rows},
+    /* Rows        */ {MasterTop, Grid, Master, MasterRight, Spiral, SpiralRight, Fibonacci, Centered, Columns},
+    /* Grid        */ {MasterTop, Master, MasterRight, Spiral, SpiralRight, Fibonacci, Centered, Columns, Rows},
+    /* SpiralRight */ {MasterRight, Spiral, Fibonacci, Master, Centered, MasterTop, Grid, Columns, Rows},
+    /* MasterRight */ {SpiralRight, Master, Spiral, Fibonacci, Centered, MasterTop, Grid, Columns, Rows},
+    /* Centered    */ {Master, MasterRight, Spiral, SpiralRight, Fibonacci, Columns, MasterTop, Grid, Rows},
+    /* MasterTop   */ {Grid, Rows, Master, MasterRight, Spiral, SpiralRight, Fibonacci, Centered, Columns},
+    /* Fibonacci   */ {Spiral, SpiralRight, Master, MasterRight, Centered, MasterTop, Grid, Columns, Rows},
+};
+
 void GridLayout(Builder& b, const Rect& area, int count, std::vector<Rect>& out) {
     int cols = static_cast<int>(std::ceil(std::sqrt(static_cast<double>(count))));
     int rows = (count + cols - 1) / cols;
@@ -175,6 +271,40 @@ void GridLayout(Builder& b, const Rect& area, int count, std::vector<Rect>& out)
 }  // namespace
 
 bool UsesRatio(int kind) { return kind != Columns && kind != Rows && kind != Grid; }
+
+int Overflow(const Rect& tile, const Size& min) {
+    const int slack = 2;  // rounding of display scaling
+    int w = min.w - tile.Width(), h = min.h - tile.Height();
+    return (w > slack ? w : 0) + (h > slack ? h : 0);
+}
+
+Fit FitWindows(int kind, const Rect& area, const std::vector<Size>& mins, double ratio, int gap,
+               const std::function<const Ratios*(int)>& overrides) {
+    if (kind < 0 || kind >= KindCount) kind = Spiral;
+    // A window larger than the whole screen cannot fit anywhere: ask for as much as there is.
+    std::vector<Size> need = mins;
+    for (Size& m : need) {
+        m.w = std::min(m.w, area.Width());
+        m.h = std::min(m.h, area.Height());
+    }
+    auto attempt = [&](int k) {
+        Result r = Compute(k, area, static_cast<int>(need.size()), ratio, gap, overrides ? overrides(k) : nullptr);
+        if (r.tiles.size() != need.size()) {  // no usable area
+            Fit f;
+            f.kind = k;
+            for (size_t i = 0; i < need.size(); ++i) f.slot.push_back(static_cast<int>(i));
+            return f;
+        }
+        return FitTiles(k, area, r.tiles, need);
+    };
+    Fit best = attempt(kind);
+    for (int k : kAlternatives[kind]) {
+        if (best.overflow == 0) break;
+        Fit f = attempt(k);
+        if (f.overflow < best.overflow) best = f;
+    }
+    return best;
+}
 
 Result Compute(int kind, const Rect& area, int count, double ratio, int gap, const Ratios* overrides) {
     Result res;

@@ -1,4 +1,5 @@
 // Unit tests for engine/layout.cpp. Build: g++ -std=c++17 tests/test_layout.cpp engine/layout.cpp
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -117,6 +118,60 @@ int main() {
     }
     // Ratio-based layouts are exactly the ones with a main window.
     CHECK(layout::UsesRatio(layout::Spiral) && !layout::UsesRatio(layout::Grid) && layout::UsesRatio(layout::Centered));
+    // --- Windows with a minimum size ---
+    using layout::Size;
+    auto noOverrides = [](int) -> const layout::Ratios* { return nullptr; };
+    const Rect hd{8, 8, 2552, 1384};
+    // Everything fits: nothing moves.
+    layout::Fit same = layout::FitWindows(layout::Spiral, hd, std::vector<Size>(4, Size{500, 300}), 0.5, 8, noOverrides);
+    CHECK(same.kind == layout::Spiral && same.slot == (std::vector<int>{0, 1, 2, 3}) && same.overflow == 0);
+    // Steam in the last, too small tile of a spiral takes the top right one, the smallest that is
+    // large enough, and exchanges places with the window that was there.
+    std::vector<Size> steam{{500, 300}, {500, 300}, {200, 200}, {1010, 600}};
+    layout::Fit sf = layout::FitWindows(layout::Spiral, hd, steam, 0.5, 8, noOverrides);
+    CHECK(sf.kind == layout::Spiral && sf.slot == (std::vector<int>{0, 3, 2, 1}) && sf.overflow == 0);
+    // Three such windows do not fit in columns: the layout changes.
+    layout::Fit cf = layout::FitWindows(layout::Columns, hd, {{500, 300}, {500, 300}, {1010, 600}}, 0.5, 8, noOverrides);
+    CHECK(cf.kind != layout::Columns && cf.overflow == 0);
+    // Manual split sizes are taken into account.
+    layout::Ratios narrow{{0, 0.8}};
+    layout::Fit nf = layout::FitWindows(layout::Master, hd, {{300, 300}, {1010, 600}}, 0.5, 8,
+                                        [&](int k) { return k == layout::Master ? &narrow : nullptr; });
+    CHECK(nf.kind == layout::Master && nf.slot == (std::vector<int>{1, 0}));
+    // Any combination: a valid permutation, and never worse than leaving the windows where they are.
+    unsigned seed = 1;
+    auto rnd = [&](int n) { seed = seed * 1103515245u + 12345u; return static_cast<int>((seed >> 16) % static_cast<unsigned>(n)); };
+    for (int round = 0; round < 3000; ++round) {
+        int kind = rnd(layout::KindCount), n = 1 + rnd(9);
+        const Rect& a = rnd(2) ? hd : portrait;
+        std::vector<Size> mins;
+        for (int i = 0; i < n; ++i) mins.push_back(rnd(3) ? Size{150 + rnd(300), 100 + rnd(200)} : Size{600 + rnd(3000), 400 + rnd(500)});
+        layout::Fit f = layout::FitWindows(kind, a, mins, 0.55, 8, noOverrides);
+        CHECK(f.kind >= 0 && f.kind < layout::KindCount && static_cast<int>(f.slot.size()) == n);
+        std::vector<int> count(n, 0);
+        for (int s : f.slot) {
+            CHECK(s >= 0 && s < n);
+            if (s >= 0 && s < n) ++count[s];
+        }
+        for (int c : count) CHECK(c == 1);
+        auto before = Tiles(kind, a, n, 0.55, 8), after = Tiles(f.kind, a, n, 0.55, 8);
+        long long was = 0, now = 0;
+        for (int i = 0; i < n; ++i) {
+            Size m{std::min(mins[i].w, a.Width()), std::min(mins[i].h, a.Height())};
+            was += layout::Overflow(before[i], m);
+            now += layout::Overflow(after[f.slot[i]], m);
+        }
+        CHECK(now == f.overflow && now <= was);
+        if (was == 0) CHECK(f.kind == kind);
+        // Stable: applying the result as the new order changes nothing more.
+        std::vector<Size> shown(n);
+        for (int i = 0; i < n; ++i) shown[f.slot[i]] = mins[i];
+        if (f.overflow == 0) {
+            layout::Fit again = layout::FitWindows(f.kind, a, shown, 0.55, 8, noOverrides);
+            CHECK(again.kind == f.kind);
+            for (int i = 0; i < n; ++i) CHECK(again.slot[i] == i);
+        }
+    }
     if (failures) return EXIT_FAILURE;
     std::printf("layout tests passed\n");
     return EXIT_SUCCESS;

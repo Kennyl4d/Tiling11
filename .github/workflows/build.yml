@@ -2,7 +2,7 @@ name: Build and release Tiling11
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']  # releases are published from main only
   pull_request:
   workflow_dispatch:
 
@@ -82,6 +82,12 @@ jobs:
              /link /LTCG /OPT:REF /OPT:ICF /MANIFEST:NO /SUBSYSTEM:WINDOWS ^
              user32.lib shell32.lib dwmapi.lib winhttp.lib advapi32.lib shcore.lib gdi32.lib ole32.lib comctl32.lib uuid.lib || exit /b 1
           dir out\Tiling11.exe
+
+      - name: Engine tests on a real desktop
+        shell: cmd
+        run: |
+          cl /nologo /std:c++17 /EHsc /W4 /utf-8 /DUNICODE /D_UNICODE /Fo:out\tests\ /Fe:out\tests\test_engine.exe tests\test_engine.cpp user32.lib dwmapi.lib || exit /b 1
+          out\tests\test_engine.exe out\Tiling11.exe
 
       - uses: actions/setup-dotnet@v6
         with:

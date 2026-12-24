@@ -15,13 +15,14 @@ internal sealed class AppConfig
     public bool RestoreMaximized = true;
     public bool DragSwap = true;
     public int MaxWindows;
+    public bool SmartFit = true;
 
     public int Gap = 8;
     public int MarginTop = 8, MarginBottom = 8, MarginLeft = 8, MarginRight = 8;
     public int AutoHideTaskbarEdge = 2;
 
     public bool AnimationEnabled = true;
-    public int AnimationMs = 180;
+    public int AnimationMs = 250;
 
     public bool PauseFullscreen = true;
     public bool DetectGames = true;
@@ -88,6 +89,7 @@ internal sealed class AppConfig
         c.RestoreMaximized = Bool("Tiling", "RestoreMaximized", c.RestoreMaximized);
         c.DragSwap = Bool("Tiling", "DragSwap", c.DragSwap);
         c.MaxWindows = Int("Tiling", "MaxWindows", c.MaxWindows, 0, 32);
+        c.SmartFit = Bool("Tiling", "SmartFit", c.SmartFit);
         c.Gap = Int("Spacing", "Gap", c.Gap, 0, 100);
         c.MarginTop = Int("Spacing", "MarginTop", c.MarginTop, 0, 200);
         c.MarginBottom = Int("Spacing", "MarginBottom", c.MarginBottom, 0, 200);
@@ -127,6 +129,7 @@ internal sealed class AppConfig
         sb.AppendLine($"RestoreMaximized={B(RestoreMaximized)}");
         sb.AppendLine($"DragSwap={B(DragSwap)}");
         sb.AppendLine($"MaxWindows={MaxWindows}");
+        sb.AppendLine($"SmartFit={B(SmartFit)}");
         sb.AppendLine();
         sb.AppendLine("[Spacing]");
         sb.AppendLine($"Gap={Gap}");

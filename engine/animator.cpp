@@ -4,9 +4,12 @@
 //
 // Smoothness rules:
 //  - frames are computed for the moment they will be shown (next vertical blank), with the
-//    deceleration curve Windows uses for its own window transitions;
+//    "point to point" curve Windows 11 uses for elements that move across the screen;
+//  - a move that is repeated while it is already in progress is ignored, and a window that gets a
+//    new target half-way keeps its speed: overlapping events never cause a jerk;
 //  - a window that has not yet applied the previous frame is not sent a new one, so slow apps
-//    never queue a backlog of moves (which shows up as stutter and redraw glitches);
+//    never queue a backlog of moves. If it cannot keep up with being resized at every frame, it
+//    gets its final size once and only its position is animated, which costs the app nothing;
 //  - windows that are just opening are placed at once, letting the system open animation play
 //    undisturbed.
 #include "common.h"
@@ -23,20 +26,19 @@ namespace {
 std::mutex g_mutex;
 std::vector<MoveItem> g_pending;  // new moves, picked up by the worker at its next frame
 int g_duration = 0;
-bool g_cancel = false;  // drop every move in progress
+std::vector<HWND> g_stop;  // windows whose move in progress must be dropped
+bool g_cancel = false;     // drop every move in progress
 HANDLE g_wake = nullptr;
 HANDLE g_thread = nullptr;
 std::atomic<bool> g_quit{false};
 std::atomic<bool> g_busy{false};
 
 const UINT kFlags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS;
-const int kMaxSkips = 3;  // frames a slow window may lag before it is sent the current frame anyway
+const double kLagMs = 70;  // a window that applies nothing for this long stops being resized at every frame
 
 void Place(HWND hwnd, const RECT& r) {
     SetWindowPos(hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, kFlags);
 }
-
-int Lerp(int a, int b, double e) { return a + static_cast<int>(std::lround((b - a) * e)); }
 
 // Cubic Bézier easing with control points (x1, y1) and (x2, y2), as in CSS/XAML key splines.
 double Bezier(double t, double x1, double y1, double x2, double y2) {
@@ -56,19 +58,36 @@ double Bezier(double t, double x1, double y1, double x2, double y2) {
     return curve(s, y1, y2);
 }
 
-// Deceleration curve of Windows 11 window and panel transitions.
-double Ease(double t) { return Bezier(t, 0.1, 0.9, 0.2, 1.0); }
+// "Point to point" curve of the Windows 11 motion guidelines. Its initial slope is 1.
+double Ease(double t) { return Bezier(t, 0.55, 0.55, 0.0, 1.0); }
 
 struct Track {
-    MoveItem m;
-    LONGLONG start;  // QPC time of the first frame
-    int duration;    // ms
-    RECT sent;       // last rect requested
-    int skips;       // consecutive frames skipped while waiting for the window
+    HWND hwnd;
+    RECT to;
+    double from[4];   // left, top, right, bottom
+    double carry[4];  // extra initial speed (px per duration) inherited from an interrupted move
+    LONGLONG start;   // QPC time of progress 0
+    int duration;     // ms, 0 = finished
+    RECT sent;        // last rect requested
+    RECT seen;        // actual rect when that request was made
+    LONGLONG sentAt;
+    bool sizeOnce;    // the window is too slow to be resized at every frame
 };
 
-// Time at which the next frame will be on screen: the next vertical blank.
-LONGLONG NextFrameTime() {
+void EdgesAt(const Track& k, double t, double out[4]) {
+    const double to[4] = {static_cast<double>(k.to.left), static_cast<double>(k.to.top), static_cast<double>(k.to.right),
+                          static_cast<double>(k.to.bottom)};
+    double e = t >= 1.0 ? 1.0 : Ease(t);
+    double c = t >= 1.0 ? 0.0 : t * (1.0 - t) * (1.0 - t);
+    for (int i = 0; i < 4; ++i) out[i] = k.from[i] + (to[i] - k.from[i]) * e + k.carry[i] * c;
+}
+
+struct Frame {
+    LONGLONG shown;   // when the next frame will be on screen: the next vertical blank
+    LONGLONG period;  // time between frames
+};
+
+Frame NextFrame(LONGLONG freq) {
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
     DWM_TIMING_INFO ti{};
@@ -77,15 +96,19 @@ LONGLONG NextFrameTime() {
         LONGLONG period = static_cast<LONGLONG>(ti.qpcRefreshPeriod);
         LONGLONG next = static_cast<LONGLONG>(ti.qpcVBlank);
         if (next < now.QuadPart) next += ((now.QuadPart - next) / period + 1) * period;
-        return next;
+        return Frame{next, period};
     }
-    return now.QuadPart;
+    return Frame{now.QuadPart, freq / 60};
 }
 
 DWORD WINAPI Worker(LPVOID) {
     LARGE_INTEGER freq;
     QueryPerformanceFrequency(&freq);
+    const double msPerTick = 1000.0 / static_cast<double>(freq.QuadPart);
     std::vector<Track> tracks;
+    auto progress = [&](const Track& k, LONGLONG time) {
+        return std::max(0.0, static_cast<double>(time - k.start) * msPerTick / k.duration);
+    };
     for (;;) {
         if (tracks.empty()) {
             {
@@ -98,57 +121,95 @@ DWORD WINAPI Worker(LPVOID) {
 
         // New moves replace the move in progress of the same window; other windows keep going.
         std::vector<MoveItem> items;
+        std::vector<HWND> stop;
         int duration;
         bool cancel;
         {
             std::lock_guard<std::mutex> lock(g_mutex);
             items.swap(g_pending);
+            stop.swap(g_stop);
             duration = g_duration;
             cancel = g_cancel;
             g_cancel = false;
         }
         if (cancel) tracks.clear();
-        LONGLONG frame = NextFrameTime();
+        tracks.erase(std::remove_if(tracks.begin(), tracks.end(),
+                                    [&](const Track& k) { return std::find(stop.begin(), stop.end(), k.hwnd) != stop.end(); }),
+                     tracks.end());
+        const Frame frame = NextFrame(freq.QuadPart);
         for (const MoveItem& m : items) {
-            tracks.erase(std::remove_if(tracks.begin(), tracks.end(), [&](const Track& k) { return k.m.hwnd == m.hwnd; }),
-                         tracks.end());
+            auto old = std::find_if(tracks.begin(), tracks.end(), [&](const Track& k) { return k.hwnd == m.hwnd; });
             if (m.instant) {
+                if (old != tracks.end()) tracks.erase(old);
                 Place(m.hwnd, m.to);
+                continue;
+            }
+            if (old != tracks.end() && EqualRect(&old->to, &m.to)) continue;  // already on its way there
+            Track k{};
+            k.hwnd = m.hwnd;
+            k.to = m.to;
+            // The first frame already shows some movement instead of repeating the current position.
+            k.start = frame.shown - frame.period;
+            k.duration = std::max(1, duration);
+            k.sent = k.seen = m.from;
+            k.sentAt = frame.shown;
+            k.from[0] = m.from.left;
+            k.from[1] = m.from.top;
+            k.from[2] = m.from.right;
+            k.from[3] = m.from.bottom;
+            if (old != tracks.end()) {
+                // Continue from the current position at the current speed.
+                double t = progress(*old, k.start), before[4];
+                double dt = static_cast<double>(frame.period) * msPerTick / old->duration;
+                EdgesAt(*old, t, k.from);
+                EdgesAt(*old, std::max(0.0, t - dt), before);
+                const LONG to[4] = {m.to.left, m.to.top, m.to.right, m.to.bottom};
+                for (int i = 0; i < 4 && t > 0; ++i) {
+                    double speed = (k.from[i] - before[i]) / (std::min(t, dt) * old->duration);  // px per ms
+                    k.carry[i] = speed * k.duration - (to[i] - k.from[i]);  // the curve alone starts at slope 1
+                }
+                k.sent = old->sent;
+                k.seen = old->seen;
+                k.sentAt = old->sentAt;
+                k.sizeOnce = old->sizeOnce;
+                *old = k;
             } else {
-                tracks.push_back(Track{m, frame, duration, m.from, 0});
+                tracks.push_back(k);
             }
         }
         if (tracks.empty()) continue;
         g_busy = true;
 
         for (Track& k : tracks) {
-            const MoveItem& m = k.m;
-            double t = static_cast<double>(frame - k.start) * 1000.0 / static_cast<double>(freq.QuadPart) / k.duration;
-            if (t < 0) t = 0;
-            bool last = t >= 1.0;
-            double e = last ? 1.0 : Ease(t);
-            RECT r{Lerp(m.from.left, m.to.left, e), Lerp(m.from.top, m.to.top, e), Lerp(m.from.right, m.to.right, e),
-                   Lerp(m.from.bottom, m.to.bottom, e)};
-            if (!IsWindow(m.hwnd) || IsHungAppWindow(m.hwnd)) {
+            RECT cur;
+            if (!IsWindow(k.hwnd) || IsHungAppWindow(k.hwnd) || !GetWindowRect(k.hwnd, &cur)) {
                 k.duration = 0;  // finished: hung windows are left alone
                 continue;
             }
-            if (EqualRect(&r, &k.sent)) {
-                if (last) k.duration = 0;
-                continue;
+            double t = progress(k, frame.shown);
+            bool last = t >= 1.0;
+            // Wait for the window to apply the previous step before sending the next one. The rect
+            // changes at all (rather than matching) because apps may limit their size.
+            bool applied = EqualRect(&cur, &k.sent) || !EqualRect(&cur, &k.seen);
+            if (!applied) {
+                if (static_cast<double>(frame.shown - k.sentAt) * msPerTick < kLagMs) continue;
+                k.sizeOnce = true;
             }
-            // Wait for the window to apply the previous step (its position, which apps never clamp)
-            // before sending the next one. A window that never catches up gets its target anyway.
-            RECT cur;
-            bool applied = GetWindowRect(m.hwnd, &cur) && cur.left == k.sent.left && cur.top == k.sent.top;
-            if (!applied && k.skips < kMaxSkips && t < 2.0) {
-                ++k.skips;
-                continue;
+            double e[4];
+            EdgesAt(k, t, e);
+            RECT r{std::lround(e[0]), std::lround(e[1]), std::lround(e[2]), std::lround(e[3])};
+            if (last) {
+                r = k.to;
+            } else if (k.sizeOnce) {
+                r.right = r.left + (k.to.right - k.to.left);
+                r.bottom = r.top + (k.to.bottom - k.to.top);
             }
-            Place(m.hwnd, r);
-            k.sent = r;
-            k.skips = 0;
             if (last) k.duration = 0;
+            if (EqualRect(&r, &k.sent)) continue;
+            Place(k.hwnd, r);
+            k.sent = r;
+            k.seen = cur;
+            k.sentAt = frame.shown;
         }
         tracks.erase(std::remove_if(tracks.begin(), tracks.end(), [](const Track& k) { return k.duration == 0; }),
                      tracks.end());
@@ -161,6 +222,8 @@ DWORD WINAPI Worker(LPVOID) {
 void AnimatorInit() {
     g_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     g_thread = CreateThread(nullptr, 64 * 1024, Worker, nullptr, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    // The thread sleeps nearly all the time; when it does run, a late frame is a visible stutter.
+    if (g_thread) SetThreadPriority(g_thread, THREAD_PRIORITY_HIGHEST);
 }
 
 void AnimatorShutdown() {
@@ -194,6 +257,13 @@ void AnimatorRun(std::vector<MoveItem> items, int durationMs) {
         g_busy = true;
     }
     SetEvent(g_wake);
+}
+
+void AnimatorStop(HWND hwnd) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_pending.erase(std::remove_if(g_pending.begin(), g_pending.end(), [&](const MoveItem& p) { return p.hwnd == hwnd; }),
+                    g_pending.end());
+    if (g_busy) g_stop.push_back(hwnd);
 }
 
 void AnimatorCancel() {

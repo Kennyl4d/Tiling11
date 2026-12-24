@@ -77,13 +77,14 @@ struct Config {
     bool restoreMaximized = true;
     bool dragSwap = true;
     int maxWindows = 0;  // 0 = unlimited
+    bool smartFit = true;  // give windows with a large minimum size a tile (or a layout) they fit in
 
     int gap = 8;
     int marginTop = 8, marginBottom = 8, marginLeft = 8, marginRight = 8;
     int autoHideReserve = 2;
 
     bool animate = true;
-    int animMs = 180;
+    int animMs = 250;
 
     bool pauseFullscreen = true;
     bool detectGames = true;
@@ -145,6 +146,7 @@ struct MoveItem {
 void AnimatorInit();
 void AnimatorShutdown();
 void AnimatorRun(std::vector<MoveItem> items, int durationMs);
+void AnimatorStop(HWND hwnd);  // drops the move in progress of one window
 void AnimatorCancel();
 bool AnimatorBusy();
 

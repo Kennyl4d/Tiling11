@@ -15,6 +15,7 @@ Tiling11 arranges your windows automatically when you open, close, minimize or m
 - **Automatic tiling** on every monitor, with ten layouts: Spiral, Spiral with the main window on the right, Fibonacci spiral, Main area and stack, Main area on the right, Main area on top, Centered main area, Columns, Rows, Grid.
 - **Smooth animations** synchronized with the display refresh, with the same deceleration curve as Windows (adjustable duration, can be turned off). New windows are placed before they appear, so the Windows open animation plays undisturbed.
 - **Adjustable gap between windows and screen margins**, automatically scaled with display scaling (100%, 125%, 150%…).
+- **Room for large windows**: windows that cannot be made small enough for their position (Steam, for example) automatically take the smallest position they fit in; if there is none, the most similar layout with enough room is used while it is needed. Can be turned off.
 - **Resize side by side**: drag the edge between two windows and both are resized together, live, like Windows snap groups. "Rearrange windows" restores the layout sizes.
 - **Swap windows by dragging**: drop a window onto another one to swap them; while you drag, the other windows already show where everything will go. Works across monitors too.
 - **Keyboard shortcuts**, all configurable in the settings. The defaults use Ctrl + Win + Alt, a combination Windows does not use:

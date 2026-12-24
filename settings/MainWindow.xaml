@@ -111,6 +111,9 @@
                                 <ComboBoxItem Content="{l:Tr Key=layout_fibonacci}" />
                             </ComboBox>
                         </l:SettingCard>
+                        <l:SettingCard Glyph="&#xE9A6;" Header="{l:Tr Key=layout_fit}" Description="{l:Tr Key=layout_fit_desc}">
+                            <ToggleSwitch x:Name="SmartFitToggle" OnContent="" OffContent="" MinWidth="0" Toggled="OnToggled" />
+                        </l:SettingCard>
                         <l:SettingCard Header="{l:Tr Key=layout_ratio}" Description="{l:Tr Key=layout_ratio_desc}">
                             <StackPanel Orientation="Horizontal" Spacing="12">
                                 <Slider x:Name="RatioSlider" Minimum="20" Maximum="80" StepFrequency="1" SmallChange="1"

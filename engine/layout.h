@@ -4,6 +4,7 @@
 // layout/window count, so dragging the edge between two windows can override the ratio of
 // exactly the split that produced that edge.
 #pragma once
+#include <functional>
 #include <map>
 #include <vector>
 
@@ -56,5 +57,26 @@ struct Result {
 // `ratio` is the main area share (0.1 - 0.9). `gap` is the space between adjacent tiles;
 // outer edges get no extra gap. `overrides` (optional) replaces the ratio of individual splits.
 Result Compute(int kind, const Rect& area, int count, double ratio, int gap, const Ratios* overrides = nullptr);
+
+struct Size {
+    int w = 0, h = 0;  // 0 = no minimum
+};
+
+// Pixels by which a window with the given minimum size sticks out of a tile (0 = it fits).
+int Overflow(const Rect& tile, const Size& min);
+
+struct Fit {
+    int kind = 0;           // layout to use
+    std::vector<int> slot;  // slot[i] = tile given to window i
+    long long overflow = 0; // total overflow left; 0 when every window fits
+};
+
+// Gives every window a tile that is large enough for its minimum size. `mins` lists the windows in
+// their preferred order (window i wants tile i). A window that does not fit takes the smallest tile
+// it fits in, moving as few other windows as possible. When no arrangement of the requested layout
+// works, the most similar layout that does is used; if none works, the one with least overflow.
+// `overrides` returns the manually changed split sizes of a layout (may return nullptr).
+Fit FitWindows(int kind, const Rect& area, const std::vector<Size>& mins, double ratio, int gap,
+               const std::function<const Ratios*(int)>& overrides);
 
 }  // namespace layout
