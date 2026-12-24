@@ -144,6 +144,17 @@ int wmain(int argc, wchar_t** argv) {
     wc.lpszClassName = L"Tiling11Test";
     RegisterClassW(&wc);
 
+    // Other windows on the desktop (the console of the CI agent) would be tiled too.
+    EnumWindows(
+        [](HWND h, LPARAM) -> BOOL {
+            if (IsWindowVisible(h) && !IsIconic(h) && (GetWindowLongW(h, GWL_STYLE) & WS_THICKFRAME)) {
+                ShowWindow(h, SW_MINIMIZE);
+            }
+            return TRUE;
+        },
+        0);
+    Pump(500);
+
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};

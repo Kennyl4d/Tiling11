@@ -146,29 +146,29 @@ int main() {
         const Rect& a = rnd(2) ? hd : portrait;
         std::vector<Size> mins;
         for (int i = 0; i < n; ++i) mins.push_back(rnd(3) ? Size{150 + rnd(300), 100 + rnd(200)} : Size{600 + rnd(3000), 400 + rnd(500)});
-        layout::Fit f = layout::FitWindows(kind, a, mins, 0.55, 8, noOverrides);
-        CHECK(f.kind >= 0 && f.kind < layout::KindCount && static_cast<int>(f.slot.size()) == n);
+        layout::Fit fit = layout::FitWindows(kind, a, mins, 0.55, 8, noOverrides);
+        CHECK(fit.kind >= 0 && fit.kind < layout::KindCount && static_cast<int>(fit.slot.size()) == n);
         std::vector<int> count(n, 0);
-        for (int s : f.slot) {
+        for (int s : fit.slot) {
             CHECK(s >= 0 && s < n);
             if (s >= 0 && s < n) ++count[s];
         }
         for (int c : count) CHECK(c == 1);
-        auto before = Tiles(kind, a, n, 0.55, 8), after = Tiles(f.kind, a, n, 0.55, 8);
+        auto before = Tiles(kind, a, n, 0.55, 8), after = Tiles(fit.kind, a, n, 0.55, 8);
         long long was = 0, now = 0;
         for (int i = 0; i < n; ++i) {
-            Size m{std::min(mins[i].w, a.Width()), std::min(mins[i].h, a.Height())};
-            was += layout::Overflow(before[i], m);
-            now += layout::Overflow(after[f.slot[i]], m);
+            Size need{std::min(mins[i].w, a.Width()), std::min(mins[i].h, a.Height())};
+            was += layout::Overflow(before[i], need);
+            now += layout::Overflow(after[fit.slot[i]], need);
         }
-        CHECK(now == f.overflow && now <= was);
-        if (was == 0) CHECK(f.kind == kind);
+        CHECK(now == fit.overflow && now <= was);
+        if (was == 0) CHECK(fit.kind == kind);
         // Stable: applying the result as the new order changes nothing more.
         std::vector<Size> shown(n);
-        for (int i = 0; i < n; ++i) shown[f.slot[i]] = mins[i];
-        if (f.overflow == 0) {
-            layout::Fit again = layout::FitWindows(f.kind, a, shown, 0.55, 8, noOverrides);
-            CHECK(again.kind == f.kind);
+        for (int i = 0; i < n; ++i) shown[fit.slot[i]] = mins[i];
+        if (fit.overflow == 0) {
+            layout::Fit again = layout::FitWindows(fit.kind, a, shown, 0.55, 8, noOverrides);
+            CHECK(again.kind == fit.kind);
             for (int i = 0; i < n; ++i) CHECK(again.slot[i] == i);
         }
     }

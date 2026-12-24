@@ -10,7 +10,7 @@ Room for windows that cannot be made small, and smoother movement.
 - When the windows do not fit in the chosen layout at all, the most similar layout with enough room is used automatically; your layout comes back as soon as it fits again.
 - Dragging the edge between two windows stops where the neighbouring window cannot get any smaller.
 - Tearing a tab off a browser is smooth: nothing is rearranged while you drag the new window, and it glides to its place when you drop it.
-- Smoother animations: they use the Windows 11 curve for moving elements, are no longer restarted by events that arrive while they are running, and keep their speed when the destination changes half-way.
+- Smoother animations: the movement is spread evenly instead of covering almost half of the way in the first frame, is no longer restarted by events that arrive while it is running, and keeps its speed when the destination changes half-way.
 - Apps that cannot redraw fast enough while being resized get their final size once and only their position is animated.
 - The default animation duration is now 250 ms. An already saved duration is kept.
 - The engine is now tested on a real Windows desktop before every release.

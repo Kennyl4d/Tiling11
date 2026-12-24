@@ -3,8 +3,8 @@
 // so it costs no CPU when nothing is moving.
 //
 // Smoothness rules:
-//  - frames are computed for the moment they will be shown (next vertical blank), with the
-//    "point to point" curve Windows 11 uses for elements that move across the screen;
+//  - frames are computed for the moment they will be shown (next vertical blank), with a curve
+//    chosen for its low top speed: no frame covers more than about 15% of the way at 60 Hz;
 //  - a move that is repeated while it is already in progress is ignored, and a window that gets a
 //    new target half-way keeps its speed: overlapping events never cause a jerk;
 //  - a window that has not yet applied the previous frame is not sent a new one, so slow apps
@@ -58,8 +58,8 @@ double Bezier(double t, double x1, double y1, double x2, double y2) {
     return curve(s, y1, y2);
 }
 
-// "Point to point" curve of the Windows 11 motion guidelines. Its initial slope is 1.
-double Ease(double t) { return Bezier(t, 0.55, 0.55, 0.0, 1.0); }
+// Soft start and long deceleration. The initial slope is 1, which the speed hand-over relies on.
+double Ease(double t) { return Bezier(t, 0.33, 0.33, 0.3, 1.0); }
 
 struct Track {
     HWND hwnd;
